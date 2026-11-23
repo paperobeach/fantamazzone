@@ -83,18 +83,24 @@ export function useEditGiocatore(g, stagione, onChanged) {
     }
   }
 
-  const salva = () => run(() => salvaEditLive(Number(stagione), {
+  // Dati da inviare al backend per questo giocatore (usati anche dal salvataggio cumulativo)
+  const payload = {
     id_giocatore: g.id_giocatore,
     utente: nomeUtente(utente),
     voto: Number(form.voto),
     ...Object.fromEntries(CAMPI.map(c => [c.k, Number(form[c.k]) || 0])),
-  }))
+  }
+  // Il form differisce dal dato caricato dal server: modifica non ancora salvata
+  const dirty = Number(form.voto) !== Number(g.voto ?? 6)
+    || CAMPI.some(c => (Number(form[c.k]) || 0) !== (Number(g[c.k]) || 0))
+
+  const salva = () => run(() => salvaEditLive(Number(stagione), payload))
   const reset = () => run(async () => {
     await eliminaEditLive(Number(stagione), g.id_giocatore, nomeUtente(utente))
     setForm(f => ({ ...f, voto: 6, ...FORM_ZERO }))
   })
 
-  return { form, set, busy, err, salva, reset }
+  return { form, set, busy, err, salva, reset, dirty, payload }
 }
 
 /** Etichetta dello stato del dato usato dalla simulazione. */

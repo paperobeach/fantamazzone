@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { useApp } from '../context/AppContext'
 import { useFetch } from '../hooks/useFetch'
 import {
   getLiveGiornata, getLiveDettaglio, getLiveGiocatori, getDettaglioPartita,
-  simulaGiornata, eliminaSimulazionePartita,
+  simulaGiornata, eliminaSimulazionePartita, salvaEditLive,
 } from '../api/client'
 import { PageHeader, LoadingState, ErrorState, EmptyState, Spinner, RoleBadge, TabBar } from '../components/ui'
 import { MatchDetailPanel, LegendaEventi } from '../components/MatchDetail'
@@ -25,11 +25,23 @@ function fmtDataOra(v) {
 // Tabella con intestazione di colonna e colonna del giocatore fisse
 // (sticky): scorre dentro il proprio contenitore.
 
+// Registro delle modifiche non salvate di tutte le righe dell'editing aperto:
+// alimenta il pulsante "Salva tutte" nell'intestazione.
+const BatchEditContext = createContext(null)
+
 function RigaEdit({ g, stagione, onChanged }) {
-  const { form, set, busy, err, salva, reset } = useEditGiocatore(g, stagione, onChanged)
+  const { form, set, busy, err, salva, reset, dirty, payload } = useEditGiocatore(g, stagione, onChanged)
+  const batch = useContext(BatchEditContext)
+
+  // Segnala (o ritira) la modifica pendente di questo giocatore
+  useEffect(() => {
+    if (!batch || !g.modificabile) return
+    batch.report(g.id_giocatore, dirty ? { nome: g.giocatore, payload } : null)
+    return () => batch.report(g.id_giocatore, null)
+  }, [dirty, form]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <tr className="border-b border-white/[0.03]">
+    <tr className={`border-b border-white/[0.03] ${dirty ? 'bg-amber-400/[0.06]' : ''}`}>
       <td className="sticky left-0 z-10 bg-pitch-900 px-2 py-2 text-slate-300 text-xs min-w-[150px] max-w-[190px] border-r border-white/5">
         <div className={g.modificabile ? '' : 'opacity-60'}>
           <div className="font-medium flex items-center gap-1.5">
@@ -59,7 +71,9 @@ function RigaEdit({ g, stagione, onChanged }) {
             </td>
           ))}
           <td className="px-2 py-2 whitespace-nowrap">
-            <button onClick={salva} disabled={busy} className="btn-ghost !px-2 !py-1 text-green-400" title="Salva e ricalcola">
+            <button onClick={salva} disabled={busy}
+              className={`btn-ghost !px-2 !py-1 text-green-400 ${dirty ? 'ring-1 ring-amber-400/60' : ''}`}
+              title={dirty ? 'Modificato: salva e ricalcola' : 'Salva e ricalcola'}>
               {busy ? <Spinner size="sm" /> : <Save className="w-4 h-4" />}
             </button>
             {g.stato_dato === 'manuale' && (
@@ -76,9 +90,9 @@ function RigaEdit({ g, stagione, onChanged }) {
   )
 }
 
-function EditorSquadra({ stagione, squadra, onChanged, competizione = 'CAMP' }) {
+function EditorSquadra({ stagione, squadra, onChanged, competizione = 'CAMP', refreshKey = 0 }) {
   const { data, loading, error, refetch } = useFetch(
-    () => getLiveGiocatori(Number(stagione), squadra.id, competizione), [stagione, squadra.id, competizione])
+    () => getLiveGiocatori(Number(stagione), squadra.id, competizione), [stagione, squadra.id, competizione, refreshKey])
 
   if (loading && !data) return <div className="py-6 text-center"><Spinner /></div>
   if (error) return <p className="px-3 py-4 text-xs text-red-400">{error}</p>
@@ -109,27 +123,91 @@ function EditorSquadra({ stagione, squadra, onChanged, competizione = 'CAMP' }) 
   )
 }
 
-// Il pannello occupa tutto lo spazio del dettaglio partita su cui è sovrapposto
+// Il pannello occupa tutto lo spazio del dettaglio partita su cui è sovrapposto.
+// Le tabelle delle due squadre restano montate (una nascosta) così le modifiche non
+// salvate non si perdono cambiando squadra; "Salva tutte" le salva in un colpo solo.
 function EditorPartita({ stagione, partita, onChanged, onClose, competizione = 'CAMP' }) {
   const [lato, setLato] = useState('casa')
-  const sq = partita[lato]
+  const [pendenti, setPendenti] = useState({})   // { id_giocatore: { nome, payload } }
+  const [salvando, setSalvando] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [esito, setEsito] = useState(null)       // { tipo: 'ok' | 'err', testo }
+
+  const report = useCallback((id, voce) => {
+    setPendenti(p => {
+      if (!voce) {
+        if (!(id in p)) return p
+        const { [id]: _, ...resto } = p
+        return resto
+      }
+      return { ...p, [id]: voce }
+    })
+  }, [])
+
+  const nPendenti = Object.keys(pendenti).length
+
+  const salvaTutte = async () => {
+    const voci = Object.values(pendenti)
+    if (!voci.length) return
+    setSalvando(true); setEsito(null)
+    const errori = []
+    let ok = 0
+    for (const v of voci) {   // in sequenza: ogni salvataggio ricalcola la partita
+      try {
+        await salvaEditLive(Number(stagione), v.payload)
+        ok++
+      } catch (e) {
+        errori.push(`${v.nome}: ${e.message}`)
+      }
+    }
+    setSalvando(false)
+    if (ok > 0) { setRefreshKey(k => k + 1); onChanged() }   // un solo aggiornamento finale
+    setEsito(errori.length
+      ? { tipo: 'err', testo: `Salvati ${ok} su ${voci.length}. Errori — ${errori.join(' · ')}` }
+      : { tipo: 'ok', testo: `${ok} ${ok === 1 ? 'modifica salvata' : 'modifiche salvate'}, partita ricalcolata` })
+  }
+
+  const chiudi = () => {
+    if (nPendenti > 0 && !window.confirm(`Ci sono ${nPendenti} modifiche non salvate. Chiudere comunque?`)) return
+    onClose()
+  }
+
   return (
-    <div className="flex flex-col flex-1 min-h-0 bg-violet-400/[0.03]">
-      <div className="px-3 py-2 flex items-center gap-2 flex-wrap border-b border-white/5">
-        <Pencil className="w-3.5 h-3.5 text-violet-400" />
-        <span className="text-xs text-slate-400">Editing voti (solo giocatori la cui partita di Serie A non è ancora stata giocata):</span>
+    <BatchEditContext.Provider value={{ report }}>
+      <div className="flex flex-col flex-1 min-h-0 bg-violet-400/[0.03]">
+        <div className="px-3 py-2 flex items-center gap-2 flex-wrap border-b border-white/5">
+          <Pencil className="w-3.5 h-3.5 text-violet-400" />
+          <span className="text-xs text-slate-400">Editing voti (solo giocatori la cui partita di Serie A non è ancora stata giocata):</span>
+          {['casa', 'ospite'].map(l => (
+            <button key={l} onClick={() => setLato(l)}
+              className={`px-2.5 py-1 rounded-md text-xs ${lato === l ? 'bg-violet-500/20 text-violet-300' : 'text-slate-500 hover:text-slate-300'}`}>
+              {partita[l].nome}
+            </button>
+          ))}
+          <div className="ml-auto flex items-center gap-2">
+            <button onClick={salvaTutte} disabled={salvando || nPendenti === 0}
+              className="btn-primary text-xs !py-1 !px-3 disabled:opacity-40"
+              title={nPendenti ? 'Salva tutte le modifiche e ricalcola la partita' : 'Nessuna modifica da salvare'}>
+              {salvando ? <Spinner size="sm" /> : <Save className="w-3.5 h-3.5" />}
+              Salva tutte{nPendenti > 0 && ` (${nPendenti})`}
+            </button>
+            <button onClick={chiudi} className="btn-ghost !px-2 !py-1 text-xs" title="Chiudi l'editing e torna al dettaglio">
+              <X className="w-4 h-4" /> Chiudi
+            </button>
+          </div>
+        </div>
+        {esito && (
+          <p className={`px-3 py-1.5 text-xs border-b border-white/5 ${esito.tipo === 'ok' ? 'text-green-400' : 'text-red-400'}`}>{esito.testo}</p>
+        )}
         {['casa', 'ospite'].map(l => (
-          <button key={l} onClick={() => setLato(l)}
-            className={`px-2.5 py-1 rounded-md text-xs ${lato === l ? 'bg-violet-500/20 text-violet-300' : 'text-slate-500 hover:text-slate-300'}`}>
-            {partita[l].nome}
-          </button>
+          <div key={`${competizione}-${partita[l].id}`}
+               className={lato === l ? 'flex flex-col flex-1 min-h-0' : 'hidden'}>
+            <EditorSquadra stagione={stagione} squadra={partita[l]} onChanged={onChanged}
+              competizione={competizione} refreshKey={refreshKey} />
+          </div>
         ))}
-        <button onClick={onClose} className="ml-auto btn-ghost !px-2 !py-1 text-xs" title="Chiudi l'editing e torna al dettaglio">
-          <X className="w-4 h-4" /> Chiudi
-        </button>
       </div>
-      <EditorSquadra key={`${competizione}-${sq.id}`} stagione={stagione} squadra={sq} onChanged={onChanged} competizione={competizione} />
-    </div>
+    </BatchEditContext.Provider>
   )
 }
 

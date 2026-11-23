@@ -153,13 +153,14 @@ export default function GestioneVoti() {
   const isCorrente     = giornata !== null && giornata === info?.giornata_corrente
   const giaChiusa      = !!giornataInfo?.chiusa
   const votiPresenti   = giornataInfo?.voti_caricati ?? 0
+  const votiFantacalcio = giornataInfo?.voti_fantacalcio_caricati ?? 0
 
   return (
     <div className="animate-fade-up">
       <PageHeader
         label="Gestione"
         title="Gestione voti"
-        subtitle="Carica i voti della Serie A di una giornata e calcola i voti fantacalcio."
+        subtitle="Carica i voti della Serie A di una giornata (Italia definitivi e Fantacalcio parziali) e calcola i voti fantacalcio."
       />
 
       {/* Fasi del flusso */}
@@ -225,7 +226,8 @@ export default function GestioneVoti() {
                         Giornata {g.giornata} (Serie A {g.giornata_serie_a ?? serieADi(g.giornata)})
                         {g.giornata === info.giornata_corrente ? ' (corrente)' : ''}
                         {g.chiusa ? ' · chiusa' : ''}
-                        {g.voti_caricati > 0 ? ` · ${g.voti_caricati} voti` : ''}
+                        {g.voti_caricati > 0 ? ` · ${g.voti_caricati} voti Italia` : ''}
+                        {g.voti_fantacalcio_caricati > 0 ? ` · ${g.voti_fantacalcio_caricati} voti Fantacalcio` : ''}
                       </option>
                     ))}
                   </select>
@@ -254,16 +256,26 @@ export default function GestioneVoti() {
                     <Lock className="w-3.5 h-3.5" /> La giornata {giornata} risulta già chiusa.
                   </p>
                 )}
-                {votiPresenti > 0 && !auto && (
+                {(votiPresenti > 0 || votiFantacalcio > 0) && !auto && (
                   <p className="text-xs text-slate-500 mt-2">
-                    Per questa giornata sono già presenti {votiPresenti} voti: un nuovo caricamento li sostituirà.
+                    Per questa giornata sono già presenti
+                    {votiPresenti > 0 && ` ${votiPresenti} voti Italia`}
+                    {votiPresenti > 0 && votiFantacalcio > 0 && ' e'}
+                    {votiFantacalcio > 0 && ` ${votiFantacalcio} voti Fantacalcio`}
+                    : un nuovo caricamento sostituirà quelli degli sheet presenti nel file.
                   </p>
                 )}
               </div>
 
               {/* File */}
               <div className="mb-5">
-                <label className="text-xs text-slate-600 mb-1 block">File Excel (sheet "Italia")</label>
+                <label className="text-xs text-slate-600 mb-1 block">File Excel (sheet "Italia" e "Fantacalcio")</label>
+                <p className="text-xs text-slate-600 mb-2">
+                  Lo sheet <span className="text-slate-400">Italia</span> contiene i voti definitivi (disponibili il giorno dopo);
+                  lo sheet <span className="text-fuchsia-400">Fantacalcio</span> i voti parziali (disponibili a fine partita),
+                  usati dalla simulazione LIVE come fonte primaria dopo i voti Italia. Ogni sheet è facoltativo: si carica
+                  quello che contiene voti. Un voto "-" indica che il voto non è ancora disponibile (riga ignorata).
+                </p>
                 {!file ? (
                   <label
                     htmlFor="file-voti"
@@ -344,6 +356,7 @@ export default function GestioneVoti() {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="text-left text-xs text-slate-600 uppercase tracking-widest">
+                        <th className="py-2 pr-4">Sheet</th>
                         <th className="py-2 pr-4">Riga</th>
                         <th className="py-2 pr-4">Campo</th>
                         <th className="py-2">Messaggio</th>
@@ -352,6 +365,7 @@ export default function GestioneVoti() {
                     <tbody>
                       {errors.map((er, idx) => (
                         <tr key={idx} className="border-t border-white/[0.03]">
+                          <td className="py-2 pr-4 text-slate-500">{er.sheet || '-'}</td>
                           <td className="py-2 pr-4 text-slate-500">{er.riga || '-'}</td>
                           <td className="py-2 pr-4 text-slate-400">{er.campo || '-'}</td>
                           <td className="py-2 text-slate-300">{er.messaggio}</td>
@@ -370,26 +384,54 @@ export default function GestioneVoti() {
                 <CheckCircle2 className="w-4 h-4" />
                 <span className="font-medium">
                   Voti caricati sulla giornata {result.giornata} di fantacampionato
-                  {result.giornata_serie_a ? ` (Serie A ${result.giornata_serie_a})` : ''} · {result.squadre} squadre
+                  {result.giornata_serie_a ? ` (Serie A ${result.giornata_serie_a})` : ''}
                 </span>
               </div>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-4 text-center">
-                <div>
-                  <p className="text-display text-2xl font-bold text-white">{result.totale}</p>
-                  <p className="text-[10px] text-mono uppercase tracking-widest text-slate-600 mt-1">Totale</p>
-                </div>
-                {RUOLI.map(r => (
-                  <div key={r.key}>
-                    <p className="text-display text-2xl font-bold text-grass-400">{result.per_ruolo?.[r.key] ?? 0}</p>
-                    <p className="text-[10px] text-mono uppercase tracking-widest text-slate-600 mt-1">{r.label}</p>
+              <div className="space-y-5">
+                {[
+                  { key: 'italia',      etichetta: 'Italia',      nota: 'voti definitivi', cls: 'text-grass-400', dato: result.italia },
+                  { key: 'fantacalcio', etichetta: 'Fantacalcio', nota: 'voti parziali, fonte della simulazione LIVE dopo i voti Italia', cls: 'text-fuchsia-400', dato: result.fantacalcio },
+                ].map(f => (
+                  <div key={f.key}>
+                    <p className={`text-xs font-semibold uppercase tracking-widest mb-2 ${f.cls}`}>
+                      Sheet {f.etichetta} <span className="normal-case tracking-normal font-normal text-slate-600">· {f.nota}</span>
+                    </p>
+                    {f.dato ? (
+                      <>
+                        <p className="text-xs text-slate-500 mb-2">{f.dato.totale} voti · {f.dato.squadre} squadre</p>
+                        <div className="grid grid-cols-3 sm:grid-cols-6 gap-4 text-center">
+                          <div>
+                            <p className="text-display text-2xl font-bold text-white">{f.dato.totale}</p>
+                            <p className="text-[10px] text-mono uppercase tracking-widest text-slate-600 mt-1">Totale</p>
+                          </div>
+                          {RUOLI.map(r => (
+                            <div key={r.key}>
+                              <p className={`text-display text-2xl font-bold ${f.cls}`}>{f.dato.per_ruolo?.[r.key] ?? 0}</p>
+                              <p className="text-[10px] text-mono uppercase tracking-widest text-slate-600 mt-1">{r.label}</p>
+                            </div>
+                          ))}
+                        </div>
+                        {f.dato.senza_voto > 0 && (
+                          <p className="text-xs text-slate-500 mt-3">
+                            {f.dato.senza_voto} giocatori entrati ma senza voto (asterisco nel file, es. 6*): salvati con voto vuoto e SV = Y.
+                          </p>
+                        )}
+                        {f.dato.squadre_non_disponibili?.length > 0 && (
+                          <p className="flex items-start gap-1.5 text-xs text-gold-400 mt-3">
+                            <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                            <span>
+                              Voto non ancora disponibile ("-") per: {f.dato.squadre_non_disponibili.join(', ')}. Queste squadre non sono state caricate
+                              {f.key === 'italia' ? ': finché non arrivano i voti Italia la simulazione LIVE usa per loro i voti Fantacalcio (se presenti) e il calcolo ufficiale non è completo.' : '.'}
+                            </span>
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <p className="text-xs text-slate-600">Nessun voto disponibile nel file per questo sheet: dati già presenti non modificati.</p>
+                    )}
                   </div>
                 ))}
               </div>
-              {result.senza_voto > 0 && (
-                <p className="text-xs text-slate-500 mt-4">
-                  {result.senza_voto} giocatori entrati ma senza voto (asterisco nel file, es. 6*): salvati con voto vuoto e SV = Y.
-                </p>
-              )}
             </div>
           )}
 
@@ -404,7 +446,8 @@ export default function GestioneVoti() {
 
             {votiPresenti === 0 ? (
               <p className="text-xs text-gold-400">
-                Carica prima i voti Serie A della giornata {giornata ?? ''} (fase 1) per poter calcolare i voti fantacalcio.
+                Carica prima i voti Serie A (sheet Italia) della giornata {giornata ?? ''} (fase 1) per poter calcolare i voti fantacalcio.
+                {votiFantacalcio > 0 && ' I voti Fantacalcio già caricati servono solo alla simulazione LIVE e non entrano nel calcolo ufficiale.'}
               </p>
             ) : (
               <button

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Save, Undo2, X, Star, Pencil, Clock, MinusCircle, Radio } from 'lucide-react'
+import { Save, Undo2, X, Star, Pencil, Clock, MinusCircle, Radio, FileSpreadsheet } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { useFetch } from '../hooks/useFetch'
 import { getLiveGiocatori, salvaEditLive, eliminaEditLive } from '../api/client'
@@ -101,6 +101,7 @@ export function useEditGiocatore(g, stagione, onChanged) {
 export function BadgeStatoDato({ stato }) {
   const m = {
     reale:       ['voto reale', 'text-slate-500', Radio],
+    fantacalcio: ['Fantacalcio', 'text-fuchsia-400', FileSpreadsheet],
     senza_voto:  ['senza voto', 'text-red-400', MinusCircle],
     provvisorio: ['6 provvisorio', 'text-sky-400', Clock],
     api:         ['dati API', 'text-emerald-400', Radio],

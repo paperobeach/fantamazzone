@@ -17,8 +17,8 @@
 //      l'elenco delle giornate del calendario con la giornata di Serie A
 //      corrispondente, lo stato di chiusura e il numero di voti già caricati.
 //
-// POST multipart/form-data: stagione, file (.xlsx, sheet "Italia"),
-//      giornata (OPZIONALE, giornata di FANTACAMPIONATO)
+// POST multipart/form-data: stagione, file (.xlsx, sheet "Italia" e/o
+//      sheet "Fantacalcio"), giornata (OPZIONALE, giornata di FANTACAMPIONATO)
 //      [forza=1 per caricare anche se la giornata indicata nel titolo
 //       del file è diversa da quella selezionata]
 //   - Senza "giornata" (modalità automatica): la giornata di Serie A si
@@ -32,11 +32,20 @@
 //     diversa da quella attesa si risponde GIORNATA_MISMATCH (409), a meno
 //     di forza=1.
 //
-// Fase 1 del flusso "Gestione voti": carica i voti della Serie A su
-// NEW_VOTI_SERIE_A (chiave: stagione, giornata di fantacampionato,
-// id_giocatore). Il caricamento è ripetibile: i voti della stessa
-// stagione/giornata vengono sostituiti. Se il file contiene errori non
-// viene scritto nulla.
+// Fase 1 del flusso "Gestione voti": carica i voti della Serie A.
+// Il file .xlsx contiene DUE sheet con la stessa struttura:
+//   - "Italia"      voti DEFINITIVI (disponibili il giorno dopo) →
+//                   NEW_VOTI_SERIE_A (input del calcolo e della chiusura)
+//   - "Fantacalcio" voti PARZIALI (disponibili a fine partita) →
+//                   NEW_VOTI_FANTACALCIO (fonte della sola simulazione
+//                   LIVE, seconda per priorità dopo i voti Italia; in
+//                   alternativa alle statistiche API)
+// Ogni sheet è facoltativo (almeno uno deve contenere dati): si carica
+// quello che c'è. Chiave: stagione, giornata di fantacampionato,
+// id_giocatore. Il caricamento è ripetibile: i voti della stessa
+// stagione/giornata vengono sostituiti, ma solo per gli sheet presenti nel
+// file (caricare un file con il solo Fantacalcio non tocca i voti Italia
+// già caricati). Se il file contiene errori non viene scritto nulla.
 // ============================================================
 require_once __DIR__ . "/../connect.php";
 
@@ -95,6 +104,13 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
                                 WHERE stagione = $stagione GROUP BY giornata");
     while ($res && $r = mysqli_fetch_assoc($res)) $caricati[(int) $r["giornata"]] = (int) $r["n"];
 
+    // Voti Fantacalcio (fonte parziale): la tabella può non esistere ancora
+    // (Script DB/migrazione_voti_fantacalcio.sql)
+    $caricatiFanta = [];
+    $resF = @mysqli_query($conn, "SELECT giornata, COUNT(*) AS n FROM NEW_VOTI_FANTACALCIO
+                                  WHERE stagione = $stagione GROUP BY giornata");
+    while ($resF && $r = mysqli_fetch_assoc($resF)) $caricatiFanta[(int) $r["giornata"]] = (int) $r["n"];
+
     $inizio   = giornata_serie_a_inizio($stagione);
     $giornate = [];
     $res = mysqli_query($conn, "SELECT DISTINCT giornata FROM NEW_CALENDARIO
@@ -106,6 +122,7 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
             "giornata_serie_a" => $g + $inizio - 1,
             "chiusa"        => isset($chiuse[$g]),
             "voti_caricati" => $caricati[$g] ?? 0,
+            "voti_fantacalcio_caricati" => $caricatiFanta[$g] ?? 0,
         ];
     }
 
@@ -163,6 +180,9 @@ function xlsx_col_to_index(string $col): int {
     return $result - 1;
 }
 
+/** Lo sheet richiesto non è presente nel workbook (non è un errore: ogni sheet è facoltativo). */
+class XlsxSheetMancante extends Exception {}
+
 /** Restituisce le righe dello sheet: [ [numero_riga_excel, [col => valore]], ... ] */
 function xlsx_read_sheet(string $filePath, string $sheetName): array {
     if (!class_exists('ZipArchive')) {
@@ -191,7 +211,7 @@ function xlsx_read_sheet(string $filePath, string $sheetName): array {
     }
     if ($rId === null) {
         $zip->close();
-        throw new Exception("Lo sheet \"$sheetName\" non è presente nel file");
+        throw new XlsxSheetMancante("Lo sheet \"$sheetName\" non è presente nel file");
     }
 
     $rels = simplexml_load_string($relsXml);
@@ -250,8 +270,10 @@ function xlsx_read_sheet(string $filePath, string $sheetName): array {
     return $rows;
 }
 
-function err_row($riga, $campo, $messaggio) {
-    return ["riga" => $riga, "campo" => $campo, "messaggio" => $messaggio];
+function err_row($riga, $campo, $messaggio, $sheet = null) {
+    $e = ["riga" => $riga, "campo" => $campo, "messaggio" => $messaggio];
+    if ($sheet !== null) $e["sheet"] = $sheet;
+    return $e;
 }
 
 function json_error(string $code, string $message, int $status, $details = null) {
@@ -263,26 +285,196 @@ function json_error(string $code, string $message, int $status, $details = null)
 }
 
 // ------------------------------------------------------------
-// 1) Lettura sheet "Italia"
+// Fonti di voti presenti nel file (stessa struttura, due sheet):
+//   Italia      → NEW_VOTI_SERIE_A    (voti definitivi, il giorno dopo)
+//   Fantacalcio → NEW_VOTI_FANTACALCIO (voti parziali, a fine partita)
 // ------------------------------------------------------------
-try {
-    $rows = xlsx_read_sheet($tmpPath, "Italia");
-} catch (Throwable $e) {
-    api_error("Impossibile leggere il file: " . $e->getMessage(), 400);
-}
-if (empty($rows)) {
-    api_error("Il file non contiene dati nello sheet \"Italia\"", 400);
+$FONTI = [
+    ['sheet' => 'Italia',      'tabella' => 'NEW_VOTI_SERIE_A'],
+    ['sheet' => 'Fantacalcio', 'tabella' => 'NEW_VOTI_FANTACALCIO'],
+];
+
+/** La tabella esiste? */
+function tabella_esiste($conn, string $tabella): bool {
+    $r = @mysqli_query($conn, "SHOW TABLES LIKE '" . mysqli_real_escape_string($conn, $tabella) . "'");
+    return $r && mysqli_num_rows($r) > 0;
 }
 
-// Giornata indicata nel titolo (es. "Voti Italia 5ª giornata di campionato")
+/** Giornata di Serie A indicata nel titolo (es. "Voti Italia 5ª giornata di campionato") o null */
+function giornata_da_titolo(array $rows): ?int {
+    foreach ($rows as [$nr, $r]) {
+        $first = trim((string) ($r[0] ?? ''));
+        if ($first !== '' && preg_match('/(\d+)\s*[^\d\s]{0,2}\s*giornata/iu', $first, $m)) {
+            return (int) $m[1];
+        }
+    }
+    return null;
+}
+
+/**
+ * Parsing a blocchi di UNO sheet: nome squadra -> riga intestazione "Cod." -> giocatori.
+ * Il nome squadra è la riga non vuota che precede l'intestazione.
+ *
+ * Voto "-": voto non ancora disponibile (la partita della squadra non è
+ * stata ancora votata): la riga viene saltata e non salvata.
+ *
+ * Ritorna [data[], errors[], squadreViste[nome=>true], nonDisponibili[nome=>n righe '-']]
+ */
+function parse_blocchi_voti(array $rows, string $sheet): array {
+    $labels = [
+        'cod' => 'cod', 'cod.' => 'cod', 'codice' => 'cod',
+        'ruolo' => 'ruolo', 'nome' => 'nome', 'voto' => 'voto',
+        'gf' => 'gf', 'gs' => 'gs', 'rp' => 'rp', 'rs' => 'rs', 'rf' => 'rf',
+        'au' => 'au', 'amm' => 'amm', 'esp' => 'esp', 'ass' => 'ass',
+    ];
+    $statFields = ['gf', 'gs', 'rp', 'rs', 'rf', 'au', 'amm', 'esp', 'ass'];
+
+    $errors   = [];
+    $data     = [];
+    $idsVisti = [];
+    $squadra  = null;
+    $colIndex = null;
+    $prevText = null;      // ultima riga "testuale" non vuota (candidata nome squadra)
+    $squadreViste   = [];
+    $nonDisponibili = [];
+
+    foreach ($rows as [$nr, $r]) {
+        $nonEmpty = [];
+        foreach ($r as $k => $v) { if (trim((string) $v) !== '') $nonEmpty[$k] = trim((string) $v); }
+        if (empty($nonEmpty)) continue;
+
+        // Riga di intestazione colonne
+        if (mb_strtolower($nonEmpty[0] ?? '') === 'cod.' || mb_strtolower($nonEmpty[0] ?? '') === 'cod') {
+            $colIndex = [];
+            foreach ($nonEmpty as $idx => $label) {
+                $key = mb_strtolower($label);
+                if (isset($labels[$key])) $colIndex[$labels[$key]] = $idx;
+            }
+            foreach (['cod', 'ruolo', 'nome', 'voto'] as $c) {
+                if (!isset($colIndex[$c])) {
+                    api_error("Sheet \"$sheet\": colonna obbligatoria mancante nel file: $c (riga $nr)", 400);
+                }
+            }
+            $squadra = $prevText;
+            if ($squadra === null || $squadra === '') {
+                $errors[] = err_row($nr, 'squadra', 'Nome della squadra non trovato sopra l\'intestazione', $sheet);
+                $squadra = '?';
+            }
+            $squadreViste[$squadra] = true;
+            continue;
+        }
+
+        // Riga di solo testo (titolo o nome squadra)
+        if (count($nonEmpty) === 1) {
+            $unico = reset($nonEmpty);
+            if (!ctype_digit($unico)) {
+                $prevText = $unico;
+                continue;
+            }
+        }
+
+        // Riga giocatore
+        if ($colIndex === null) {
+            $errors[] = err_row($nr, 'file', 'Riga dati trovata prima di un\'intestazione "Cod."', $sheet);
+            continue;
+        }
+        $get = fn($k) => isset($colIndex[$k], $r[$colIndex[$k]]) ? trim((string) $r[$colIndex[$k]]) : '';
+
+        $cod   = $get('cod');
+        $ruolo = strtoupper($get('ruolo'));
+        $nome  = $get('nome');
+        $votoRaw = $get('voto');
+
+        // Voto "-": non ancora disponibile per la squadra → riga ignorata
+        if ($votoRaw === '-' || $votoRaw === '–' || $votoRaw === '—') {
+            $nonDisponibili[$squadra] = ($nonDisponibili[$squadra] ?? 0) + 1;
+            continue;
+        }
+
+        if ($cod === '' || !ctype_digit($cod)) {
+            $errors[] = err_row($nr, 'cod', 'Campo obbligatorio: deve essere un codice numerico', $sheet);
+        } elseif (isset($idsVisti[$cod])) {
+            $errors[] = err_row($nr, 'cod', "Codice duplicato nel file (già presente alla riga {$idsVisti[$cod]})", $sheet);
+        } else {
+            $idsVisti[$cod] = $nr;
+        }
+
+        if (!in_array($ruolo, ['P', 'D', 'C', 'A', 'ALL'], true)) {
+            $errors[] = err_row($nr, 'ruolo', 'Deve essere P, D, C, A oppure ALL', $sheet);
+        }
+        if ($nome === '') {
+            $errors[] = err_row($nr, 'nome', 'Campo obbligatorio', $sheet);
+        }
+
+        // Voto: un asterisco (es. "6*") indica un giocatore entrato ma senza
+        // voto: viene salvato con voto NULL e SV = 'Y' (il numero è ignorato).
+        // Altrimenti il voto deve essere numerico da 0 a 10.
+        $sv       = 'N';
+        $votoNorm = str_replace(',', '.', $votoRaw);
+        if (strpos($votoNorm, '*') !== false) {
+            $sv       = 'Y';
+            $votoNorm = null;
+        } elseif ($votoNorm === '' || !is_numeric($votoNorm) || (float) $votoNorm < 0 || (float) $votoNorm > 10) {
+            $errors[] = err_row($nr, 'voto', "Valore non valido: \"$votoRaw\" (atteso numero da 0 a 10, \"-\" se non ancora disponibile, oppure con asterisco per SV)", $sheet);
+            $votoNorm = 0;
+        }
+
+        $stat = [];
+        foreach ($statFields as $f) {
+            $v = $get($f);
+            if ($v === '') { $stat[$f] = 0; continue; }
+            if (!is_numeric($v) || (int) $v < 0 || (float) $v != (int) $v) {
+                $errors[] = err_row($nr, $f, "Deve essere un intero non negativo (trovato \"$v\")", $sheet);
+                $stat[$f] = 0;
+            } else {
+                $stat[$f] = (int) $v;
+            }
+        }
+
+        $data[] = [
+            'id_giocatore' => (int) $cod,
+            'squadra'      => $squadra,
+            'ruolo'        => $ruolo,
+            'nome'         => $nome,
+            'voto'         => $votoNorm === null ? null : (float) $votoNorm,
+            'sv'           => $sv,
+        ] + $stat;
+    }
+
+    return [$data, $errors, $squadreViste, $nonDisponibili];
+}
+
+// ------------------------------------------------------------
+// 1) Lettura degli sheet presenti (ognuno facoltativo)
+// ------------------------------------------------------------
+$fontiLette = [];   // sheet => [tabella, rows, giornataFile]
+foreach ($FONTI as $f) {
+    try {
+        $rowsF = xlsx_read_sheet($tmpPath, $f['sheet']);
+    } catch (XlsxSheetMancante $e) {
+        continue;   // sheet assente: si carica solo quello che c'è
+    } catch (Throwable $e) {
+        api_error("Impossibile leggere il file: " . $e->getMessage(), 400);
+    }
+    if (empty($rowsF)) continue;
+    $fontiLette[$f['sheet']] = ['tabella' => $f['tabella'], 'rows' => $rowsF, 'giornata_file' => giornata_da_titolo($rowsF)];
+}
+if (empty($fontiLette)) {
+    api_error("Il file non contiene dati negli sheet \"Italia\" e \"Fantacalcio\" (almeno uno è obbligatorio)", 400);
+}
+
+// Giornata indicata nei titoli (es. "Voti Italia 5ª giornata di campionato"):
+// i due sheet devono riferirsi alla stessa giornata
 $giornataFile = null;
-foreach ($rows as [$nr, $r]) {
-    $first = trim((string) ($r[0] ?? ''));
-    if ($first !== '' && preg_match('/(\d+)\s*[^\d\s]{0,2}\s*giornata/iu', $first, $m)) {
-        $giornataFile = (int) $m[1];
-        break;
+foreach ($fontiLette as $nomeSheet => $fl) {
+    if ($fl['giornata_file'] === null) continue;
+    if ($giornataFile === null) {
+        $giornataFile = $fl['giornata_file'];
+    } elseif ($giornataFile !== $fl['giornata_file']) {
+        api_error("Gli sheet del file si riferiscono a giornate di Serie A diverse ($giornataFile e {$fl['giornata_file']}). Nessun dato è stato salvato.", 400);
     }
 }
+
 // Risoluzione della fantagiornata di destinazione
 if ($giornataManuale === null) {
     // Modalità automatica: giornata Serie A del file → fantagiornata
@@ -326,160 +518,80 @@ if ($giornataManuale === null) {
 }
 
 // ------------------------------------------------------------
-// 2) Parsing a blocchi: nome squadra -> riga intestazione "Cod." -> giocatori
-//    Il nome squadra è la riga non vuota che precede l'intestazione.
+// 2) Parsing a blocchi di ogni sheet presente
 // ------------------------------------------------------------
-$labels = [
-    'cod' => 'cod', 'cod.' => 'cod', 'codice' => 'cod',
-    'ruolo' => 'ruolo', 'nome' => 'nome', 'voto' => 'voto',
-    'gf' => 'gf', 'gs' => 'gs', 'rp' => 'rp', 'rs' => 'rs', 'rf' => 'rf',
-    'au' => 'au', 'amm' => 'amm', 'esp' => 'esp', 'ass' => 'ass',
-];
-$statFields = ['gf', 'gs', 'rp', 'rs', 'rf', 'au', 'amm', 'esp', 'ass'];
-
 $errors  = [];
-$data    = [];
-$idsVisti = [];
-$squadra = null;
-$colIndex = null;
-$prevText = null;      // ultima riga "testuale" non vuota (candidata nome squadra)
-$squadreViste = [];
-
-foreach ($rows as [$nr, $r]) {
-    $nonEmpty = [];
-    foreach ($r as $k => $v) { if (trim((string) $v) !== '') $nonEmpty[$k] = trim((string) $v); }
-    if (empty($nonEmpty)) continue;
-
-    // Riga di intestazione colonne
-    if (mb_strtolower($nonEmpty[0] ?? '') === 'cod.' || mb_strtolower($nonEmpty[0] ?? '') === 'cod') {
-        $colIndex = [];
-        foreach ($nonEmpty as $idx => $label) {
-            $key = mb_strtolower($label);
-            if (isset($labels[$key])) $colIndex[$labels[$key]] = $idx;
-        }
-        foreach (['cod', 'ruolo', 'nome', 'voto'] as $c) {
-            if (!isset($colIndex[$c])) {
-                api_error("Colonna obbligatoria mancante nel file: $c (riga $nr)", 400);
-            }
-        }
-        $squadra = $prevText;
-        if ($squadra === null || $squadra === '') {
-            $errors[] = err_row($nr, 'squadra', 'Nome della squadra non trovato sopra l\'intestazione');
-            $squadra = '?';
-        }
-        $squadreViste[$squadra] = true;
-        continue;
-    }
-
-    // Riga di solo testo (titolo o nome squadra)
-    if (count($nonEmpty) === 1) {
-        $unico = reset($nonEmpty);
-        if (!ctype_digit($unico)) {
-            $prevText = $unico;
-            continue;
-        }
-    }
-
-    // Riga giocatore
-    if ($colIndex === null) {
-        $errors[] = err_row($nr, 'file', 'Riga dati trovata prima di un\'intestazione "Cod."');
-        continue;
-    }
-    $get = fn($k) => isset($colIndex[$k], $r[$colIndex[$k]]) ? trim((string) $r[$colIndex[$k]]) : '';
-
-    $cod   = $get('cod');
-    $ruolo = strtoupper($get('ruolo'));
-    $nome  = $get('nome');
-    $votoRaw = $get('voto');
-
-    if ($cod === '' || !ctype_digit($cod)) {
-        $errors[] = err_row($nr, 'cod', 'Campo obbligatorio: deve essere un codice numerico');
-    } elseif (isset($idsVisti[$cod])) {
-        $errors[] = err_row($nr, 'cod', "Codice duplicato nel file (già presente alla riga {$idsVisti[$cod]})");
-    } else {
-        $idsVisti[$cod] = $nr;
-    }
-
-    if (!in_array($ruolo, ['P', 'D', 'C', 'A', 'ALL'], true)) {
-        $errors[] = err_row($nr, 'ruolo', 'Deve essere P, D, C, A oppure ALL');
-    }
-    if ($nome === '') {
-        $errors[] = err_row($nr, 'nome', 'Campo obbligatorio');
-    }
-
-    // Voto: un asterisco (es. "6*") indica un giocatore entrato ma senza
-    // voto: viene salvato con voto NULL e SV = 'Y' (il numero è ignorato).
-    // Altrimenti il voto deve essere numerico da 0 a 10.
-    $sv       = 'N';
-    $votoNorm = str_replace(',', '.', $votoRaw);
-    if (strpos($votoNorm, '*') !== false) {
-        $sv       = 'Y';
-        $votoNorm = null;
-    } elseif ($votoNorm === '' || !is_numeric($votoNorm) || (float) $votoNorm < 0 || (float) $votoNorm > 10) {
-        $errors[] = err_row($nr, 'voto', "Valore non valido: \"$votoRaw\" (atteso numero da 0 a 10, oppure con asterisco per SV)");
-        $votoNorm = 0;
-    }
-
-    $stat = [];
-    foreach ($statFields as $f) {
-        $v = $get($f);
-        if ($v === '') { $stat[$f] = 0; continue; }
-        if (!is_numeric($v) || (int) $v < 0 || (float) $v != (int) $v) {
-            $errors[] = err_row($nr, $f, "Deve essere un intero non negativo (trovato \"$v\")");
-            $stat[$f] = 0;
-        } else {
-            $stat[$f] = (int) $v;
-        }
-    }
-
-    $data[] = [
-        'id_giocatore' => (int) $cod,
-        'squadra'      => $squadra,
-        'ruolo'        => $ruolo,
-        'nome'         => $nome,
-        'voto'         => $votoNorm === null ? null : (float) $votoNorm,
-        'sv'           => $sv,
-    ] + $stat;
+$fonti   = [];   // sheet => [tabella, data, squadre, non_disponibili]
+foreach ($fontiLette as $nomeSheet => $fl) {
+    [$dataF, $errF, $squadreF, $nonDispF] = parse_blocchi_voti($fl['rows'], $nomeSheet);
+    $errors = array_merge($errors, $errF);
+    if (empty($dataF) && empty($errF)) continue;   // sheet senza alcun voto disponibile (tutti "-"): si ignora
+    $fonti[$nomeSheet] = ['tabella' => $fl['tabella'], 'data' => $dataF, 'squadre' => $squadreF, 'non_disponibili' => $nonDispF];
 }
 
-if (empty($data) && empty($errors)) {
-    $errors[] = err_row(0, 'file', 'Nessun voto trovato nello sheet "Italia"');
+if (empty($fonti) && empty($errors)) {
+    $errors[] = err_row(0, 'file', 'Nessun voto disponibile negli sheet "Italia" e "Fantacalcio" (tutti i voti sono "-")');
 }
 if (!empty($errors)) {
     json_error("VALIDATION_ERROR", "Il file contiene " . count($errors) . " errore/i", 422, $errors);
 }
+// Tabella dei voti Fantacalcio non ancora creata (migrazione non eseguita)
+if (isset($fonti['Fantacalcio']) && !tabella_esiste($conn, 'NEW_VOTI_FANTACALCIO')) {
+    api_error("Tabella NEW_VOTI_FANTACALCIO non presente: eseguire Script DB/migrazione_voti_fantacalcio.sql. Nessun dato è stato salvato.", 500);
+}
 
 // ------------------------------------------------------------
-// 3) Caricamento (delete preventiva stagione+giornata, poi insert)
+// 3) Caricamento (per ogni sheet presente: delete preventiva
+//    stagione+giornata, poi insert; tutto in un'unica transazione)
 // ------------------------------------------------------------
 mysqli_begin_transaction($conn);
 try {
-    if (!mysqli_query($conn, "DELETE FROM NEW_VOTI_SERIE_A WHERE stagione = $stagione AND giornata = $giornata")) {
-        throw new Exception(mysqli_error($conn));
+    $esiti = [];
+    foreach ($fonti as $nomeSheet => $fo) {
+        $tabella = $fo['tabella'];   // nome fisso da $FONTI, mai input utente
+        if (!mysqli_query($conn, "DELETE FROM $tabella WHERE stagione = $stagione AND giornata = $giornata")) {
+            throw new Exception(mysqli_error($conn));
+        }
+
+        $stmt = mysqli_prepare($conn, "INSERT INTO $tabella
+            (stagione, giornata, id_giocatore, squadra, ruolo, nome, voto, sv,
+             gf, gs, rp, rs, rf, au, amm, esp, ass)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        if (!$stmt) throw new Exception(mysqli_error($conn));
+
+        $perRuolo = ['P' => 0, 'D' => 0, 'C' => 0, 'A' => 0, 'ALL' => 0];
+        $senzaVoto = 0;
+
+        foreach ($fo['data'] as $d) {
+            mysqli_stmt_bind_param(
+                $stmt, "iiisssds" . str_repeat("i", 9),
+                $stagione, $giornata, $d['id_giocatore'], $d['squadra'], $d['ruolo'], $d['nome'],
+                $d['voto'], $d['sv'],
+                $d['gf'], $d['gs'], $d['rp'], $d['rs'], $d['rf'], $d['au'], $d['amm'], $d['esp'], $d['ass']
+            );
+            if (!mysqli_stmt_execute($stmt)) throw new Exception(mysqli_stmt_error($stmt));
+            $perRuolo[$d['ruolo']]++;
+            if ($d['sv'] === 'Y') $senzaVoto++;
+        }
+        mysqli_stmt_close($stmt);
+
+        $squadreCaricate = array_values(array_unique(array_column($fo['data'], 'squadra')));
+        $esiti[$nomeSheet] = [
+            "sheet"      => $nomeSheet,
+            "totale"     => count($fo['data']),
+            "squadre"    => count($squadreCaricate),
+            "per_ruolo"  => $perRuolo,
+            "senza_voto" => $senzaVoto,
+            // Squadre del file con voto "-" (non ancora disponibile): non caricate
+            "squadre_non_disponibili" => array_values(array_diff(array_keys($fo['non_disponibili']), $squadreCaricate)),
+            "righe_non_disponibili"   => array_sum($fo['non_disponibili']),
+        ];
     }
-
-    $stmt = mysqli_prepare($conn, "INSERT INTO NEW_VOTI_SERIE_A
-        (stagione, giornata, id_giocatore, squadra, ruolo, nome, voto, sv,
-         gf, gs, rp, rs, rf, au, amm, esp, ass)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-    if (!$stmt) throw new Exception(mysqli_error($conn));
-
-    $perRuolo = ['P' => 0, 'D' => 0, 'C' => 0, 'A' => 0, 'ALL' => 0];
-    $senzaVoto = 0;
-
-    foreach ($data as $d) {
-        mysqli_stmt_bind_param(
-            $stmt, "iiisssds" . str_repeat("i", 9),
-            $stagione, $giornata, $d['id_giocatore'], $d['squadra'], $d['ruolo'], $d['nome'],
-            $d['voto'], $d['sv'],
-            $d['gf'], $d['gs'], $d['rp'], $d['rs'], $d['rf'], $d['au'], $d['amm'], $d['esp'], $d['ass']
-        );
-        if (!mysqli_stmt_execute($stmt)) throw new Exception(mysqli_stmt_error($stmt));
-        $perRuolo[$d['ruolo']]++;
-        if ($d['sv'] === 'Y') $senzaVoto++;
-    }
-    mysqli_stmt_close($stmt);
     mysqli_commit($conn);
+
+    // Compatibilità: i campi di primo livello descrivono i voti Italia se
+    // caricati, altrimenti quelli Fantacalcio
+    $principale = $esiti['Italia'] ?? $esiti['Fantacalcio'];
 
     api_success([
         "ok"            => true,
@@ -488,10 +600,13 @@ try {
         "giornata_serie_a" => $giornata + $offsetSerieA,
         "giornata_file" => $giornataFile,
         "automatica"    => $giornataManuale === null,
-        "totale"        => count($data),
-        "squadre"       => count($squadreViste),
-        "per_ruolo"     => $perRuolo,
-        "senza_voto"    => $senzaVoto,
+        "totale"        => $principale["totale"],
+        "squadre"       => $principale["squadre"],
+        "per_ruolo"     => $principale["per_ruolo"],
+        "senza_voto"    => $principale["senza_voto"],
+        // Dettaglio per fonte: italia (definitivi) / fantacalcio (parziali), null se lo sheet non ha voti
+        "italia"        => $esiti['Italia'] ?? null,
+        "fantacalcio"   => $esiti['Fantacalcio'] ?? null,
     ]);
 } catch (Throwable $e) {
     mysqli_rollback($conn);

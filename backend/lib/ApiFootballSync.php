@@ -434,7 +434,7 @@ function af_aggiorna_simulazione(int $stagione, array &$rep): void
             $rep["simulazione"] = [
                 "aggiornata" => true, "giornata" => $giornata, "partite" => (int) $res["partite_elaborate"],
                 "champions" => (int) ($res["champions_elaborate"] ?? 0), "api" => (int) ($res["api"] ?? 0),
-                "parziali" => (int) ($res["parziali"] ?? 0), "provvisori" => (int) $res["provvisori"], "manuali" => (int) $res["manuali"],
+                "parziali" => (int) ($res["parziali"] ?? 0), "fantacalcio" => (int) ($res["fantacalcio"] ?? 0), "provvisori" => (int) $res["provvisori"], "manuali" => (int) $res["manuali"],
             ];
             $rep["messaggio"] .= "; simulazione della giornata $giornata aggiornata";
         } finally {

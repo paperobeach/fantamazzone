@@ -238,13 +238,21 @@ $totC = query_one("SELECT COALESCE(SUM(provvisorio),0) AS p, COALESCE(SUM(manual
 
 // Giocatori con dati delle statistiche API (e di partite ancora in corso): colonne facoltative
 // (migrazione_simulazione_api.sql)
-$apiTot = 0; $apiParz = 0;
+$apiTot = 0; $apiParz = 0; $fantaTot = 0;
 foreach (["NEW_SIMULAZIONE_VOTI", "NEW_SIMULAZIONE_VOTI_CHAMP"] as $tabV) {
     $rc = @mysqli_query($conn, "SHOW COLUMNS FROM $tabV LIKE 'parziale'");
     if ($rc && mysqli_num_rows($rc) > 0) {
         $x = query_one("SELECT COALESCE(SUM(api),0) AS a, COALESCE(SUM(parziale),0) AS pz
                         FROM $tabV WHERE stagione = $stagione AND giornata = $giornata");
         $apiTot += (int) ($x["a"] ?? 0); $apiParz += (int) ($x["pz"] ?? 0);
+    }
+    // Giocatori con voto Fantacalcio (fonte parziale dello sheet Fantacalcio): colonna facoltativa
+    // (migrazione_voti_fantacalcio.sql)
+    $rf = @mysqli_query($conn, "SHOW COLUMNS FROM $tabV LIKE 'fantacalcio'");
+    if ($rf && mysqli_num_rows($rf) > 0) {
+        $x = query_one("SELECT COALESCE(SUM(fantacalcio),0) AS fc
+                        FROM $tabV WHERE stagione = $stagione AND giornata = $giornata");
+        $fantaTot += (int) ($x["fc"] ?? 0);
     }
 }
 
@@ -259,4 +267,5 @@ api_success([
     "manuali"                  => (int) ($tot["m"] ?? 0) + (int) ($totC["m"] ?? 0),
     "api"                      => $apiTot,       // giocatori con dati delle statistiche API
     "parziali"                 => $apiParz,      // di cui di partite di Serie A ancora in corso
+    "fantacalcio"              => $fantaTot,     // giocatori con voto Fantacalcio (sheet Fantacalcio)
 ]);

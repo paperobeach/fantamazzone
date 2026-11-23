@@ -667,7 +667,8 @@ CREATE TABLE `NEW_SIMULAZIONE_VOTI_ASG` (
   `provvisorio` tinyint NOT NULL DEFAULT '0',
   `manuale` tinyint NOT NULL DEFAULT '0',
   `api` tinyint NOT NULL DEFAULT '0' COMMENT '1 = dato delle statistiche API',
-  `parziale` tinyint NOT NULL DEFAULT '0' COMMENT '1 = partita di Serie A ancora in corso (dato parziale)'
+  `parziale` tinyint NOT NULL DEFAULT '0' COMMENT '1 = partita di Serie A ancora in corso (dato parziale)',
+  `fantacalcio` tinyint NOT NULL DEFAULT '0' COMMENT '1 = dato dei voti Fantacalcio (fonte parziale, sheet Fantacalcio)'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- --------------------------------------------------------
@@ -1048,9 +1049,17 @@ CREATE TABLE `NEW_IMMAGINI_GAZZETTA` (
   `ultimo_utilizzo` datetime DEFAULT NULL,
   `caricata_da` varchar(50) NOT NULL DEFAULT '',
   `data_caricamento` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `tipo` varchar(12) NOT NULL DEFAULT 'gazzetta' COMMENT 'gazzetta | giocatore',
+  `id_giocatore` int DEFAULT NULL COMMENT 'NEW_GIOCATORI_BASE_ASTA.id_giocatore (solo tipo giocatore)',
+  `stagione_giocatore` int DEFAULT NULL COMMENT 'NEW_GIOCATORI_BASE_ASTA.stagione (2026 = 2026/27)',
+  `nome_giocatore` varchar(80) NOT NULL DEFAULT '' COMMENT 'nome letto dal nome file',
+  `squadra_giocatore` varchar(60) NOT NULL DEFAULT '' COMMENT 'squadra di Serie A letta dal nome file',
+  `stato_abbinamento` varchar(14) NOT NULL DEFAULT '' COMMENT 'abbinata | da_verificare | non_trovata',
   PRIMARY KEY (`id`),
   KEY `idx_hash` (`hash_file`),
-  KEY `idx_attivo_utilizzo` (`attivo`,`ultimo_utilizzo`)
+  KEY `idx_attivo_utilizzo` (`attivo`,`ultimo_utilizzo`),
+  KEY `idx_giocatore` (`stagione_giocatore`,`id_giocatore`),
+  KEY `idx_tipo_stato` (`tipo`,`stato_abbinamento`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- --------------------------------------------------------
@@ -1515,7 +1524,8 @@ CREATE TABLE `NEW_SIMULAZIONE_VOTI` (
   `provvisorio` tinyint NOT NULL DEFAULT '0',
   `manuale` tinyint NOT NULL DEFAULT '0',
   `api` tinyint NOT NULL DEFAULT '0' COMMENT '1 = dato delle statistiche API',
-  `parziale` tinyint NOT NULL DEFAULT '0' COMMENT '1 = partita di Serie A ancora in corso (dato parziale)'
+  `parziale` tinyint NOT NULL DEFAULT '0' COMMENT '1 = partita di Serie A ancora in corso (dato parziale)',
+  `fantacalcio` tinyint NOT NULL DEFAULT '0' COMMENT '1 = dato dei voti Fantacalcio (fonte parziale, sheet Fantacalcio)'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- --------------------------------------------------------
@@ -1544,7 +1554,8 @@ CREATE TABLE `NEW_SIMULAZIONE_VOTI_CHAMP` (
   `provvisorio` tinyint NOT NULL DEFAULT '0',
   `manuale` tinyint NOT NULL DEFAULT '0',
   `api` tinyint NOT NULL DEFAULT '0' COMMENT '1 = dato delle statistiche API',
-  `parziale` tinyint NOT NULL DEFAULT '0' COMMENT '1 = partita di Serie A ancora in corso (dato parziale)'
+  `parziale` tinyint NOT NULL DEFAULT '0' COMMENT '1 = partita di Serie A ancora in corso (dato parziale)',
+  `fantacalcio` tinyint NOT NULL DEFAULT '0' COMMENT '1 = dato dei voti Fantacalcio (fonte parziale, sheet Fantacalcio)'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- --------------------------------------------------------
@@ -1782,6 +1793,32 @@ CREATE TABLE `NEW_VOTI_SERIE_A` (
   `esp` int NOT NULL DEFAULT '0',
   `ass` int NOT NULL DEFAULT '0'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Struttura della tabella `NEW_VOTI_FANTACALCIO`
+--
+
+CREATE TABLE `NEW_VOTI_FANTACALCIO` (
+  `stagione` int NOT NULL,
+  `giornata` int NOT NULL,
+  `id_giocatore` int NOT NULL COMMENT 'Colonna "Cod." del file',
+  `squadra` varchar(50) NOT NULL COMMENT 'Squadra di Serie A (intestazione del blocco)',
+  `ruolo` varchar(3) NOT NULL COMMENT 'P, D, C, A oppure ALL (allenatore)',
+  `nome` varchar(60) NOT NULL,
+  `voto` decimal(3,1) DEFAULT NULL COMMENT 'NULL se il giocatore è entrato ma senza voto (SV = Y)',
+  `sv` char(1) NOT NULL DEFAULT 'N' COMMENT 'Y = entrato ma senza voto (nel file voto con asterisco, es. 6*), N altrimenti',
+  `gf` int NOT NULL DEFAULT '0',
+  `gs` int NOT NULL DEFAULT '0',
+  `rp` int NOT NULL DEFAULT '0',
+  `rs` int NOT NULL DEFAULT '0',
+  `rf` int NOT NULL DEFAULT '0',
+  `au` int NOT NULL DEFAULT '0',
+  `amm` int NOT NULL DEFAULT '0',
+  `esp` int NOT NULL DEFAULT '0',
+  `ass` int NOT NULL DEFAULT '0'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Voti parziali dello sheet Fantacalcio (disponibili a fine partita, prima dei voti Italia)';
 
 -- --------------------------------------------------------
 
@@ -2358,6 +2395,12 @@ ALTER TABLE `NEW_VOTI_CHAMP`
 -- Indici per le tabelle `NEW_VOTI_SERIE_A`
 --
 ALTER TABLE `NEW_VOTI_SERIE_A`
+  ADD PRIMARY KEY (`stagione`,`giornata`,`id_giocatore`);
+
+--
+-- Indici per le tabelle `NEW_VOTI_FANTACALCIO`
+--
+ALTER TABLE `NEW_VOTI_FANTACALCIO`
   ADD PRIMARY KEY (`stagione`,`giornata`,`id_giocatore`);
 
 --

@@ -34,10 +34,16 @@
 //
 // TRATTAMENTO DEL GIOCATORE SENZA VOTO (per ogni giocatore, in ordine):
 //   1. esiste la riga in NEW_VOTI_SERIE_A per la giornata → dato REALE
-//      (se è un SV segue la normale sostituzione da panchina/d'ufficio);
+//      (voti Italia, definitivi; se è un SV segue la normale sostituzione
+//      da panchina/d'ufficio);
+//   1b. altrimenti esiste la riga in NEW_VOTI_FANTACALCIO (sheet
+//      "Fantacalcio" dello stesso file xlsx, voti PARZIALI disponibili a
+//      fine partita) → dato FANTACALCIO (fantacalcio = 1): è la fonte
+//      primaria dopo i voti Italia e prevale su editing manuale, API e 6;
+//      come per il dato reale un SV segue la normale sostituzione;
 //   2. la squadra di Serie A del giocatore HA GIÀ GIOCATO (esiste
-//      almeno un voto per quella squadra nella giornata) ma il
-//      giocatore non ha riga → senza voto → va SOSTITUITO;
+//      almeno un voto, Italia o Fantacalcio, per quella squadra nella
+//      giornata) ma il giocatore non ha riga → senza voto → va SOSTITUITO;
 //   3. la squadra di Serie A DEVE ANCORA GIOCARE (nessun voto per la
 //      squadra):
 //        a. se c'è un editing manuale (NEW_SIMULAZIONE_EDIT) →
@@ -107,6 +113,18 @@ function sim_colonne_api(string $tabVoti): bool
     if (!isset($cache[$tabVoti])) {
         global $conn;
         $r = @mysqli_query($conn, "SHOW COLUMNS FROM $tabVoti LIKE 'parziale'");
+        $cache[$tabVoti] = $r && mysqli_num_rows($r) > 0;
+    }
+    return $cache[$tabVoti];
+}
+
+// La tabella dei voti simulati ha la colonna fantacalcio? (migrazione_voti_fantacalcio.sql)
+function sim_colonne_fanta(string $tabVoti): bool
+{
+    static $cache = [];
+    if (!isset($cache[$tabVoti])) {
+        global $conn;
+        $r = @mysqli_query($conn, "SHOW COLUMNS FROM $tabVoti LIKE 'fantacalcio'");
         $cache[$tabVoti] = $r && mysqli_num_rows($r) > 0;
     }
     return $cache[$tabVoti];
@@ -284,8 +302,13 @@ function sim_squadre_serie_a_giocatori(int $stagione): array
                         FROM NEW_GIOCATORI_BASE_ASTA WHERE stagione = $stagione") as $r) {
         $mappa[(int) $r['id_giocatore']] = $r['squadra'];
     }
-    foreach (query_all("SELECT id_giocatore, squadra FROM NEW_VOTI_SERIE_A
-                        WHERE stagione = $stagione ORDER BY giornata") as $r) {
+    // Voti Italia e Fantacalcio in ordine di giornata (a parità di giornata
+    // prevale il voto Italia, definitivo)
+    $q = "SELECT id_giocatore, squadra, giornata, 1 AS pri FROM NEW_VOTI_SERIE_A WHERE stagione = $stagione";
+    if (sim_tabella_esiste('NEW_VOTI_FANTACALCIO')) {
+        $q .= " UNION ALL SELECT id_giocatore, squadra, giornata, 0 AS pri FROM NEW_VOTI_FANTACALCIO WHERE stagione = $stagione";
+    }
+    foreach (query_all($q . " ORDER BY giornata, pri") as $r) {
         $mappa[(int) $r['id_giocatore']] = $r['squadra'];
     }
     return $mappa;
@@ -304,6 +327,19 @@ function sim_contesto(int $stagione, int $giornata): array
         $giocate[sim_norm($r['squadra'])] = true;
     }
 
+    // Voti Fantacalcio (fonte parziale, seconda dopo Italia): la tabella può
+    // non esistere ancora (migrazione_voti_fantacalcio.sql). Anche le squadre
+    // con voti Fantacalcio risultano "già scese in campo".
+    $fanta = [];
+    if (sim_tabella_esiste('NEW_VOTI_FANTACALCIO')) {
+        foreach (query_all("SELECT id_giocatore, squadra, voto, sv, gf, gs, rp, rs, rf, au, amm, esp, ass
+                            FROM NEW_VOTI_FANTACALCIO
+                            WHERE stagione = $stagione AND giornata = $giornata") as $r) {
+            $fanta[(int) $r['id_giocatore']] = $r;
+            $giocate[sim_norm($r['squadra'])] = true;
+        }
+    }
+
     $edit = [];
     foreach (query_all("SELECT id_giocatore, voto, gf, gs, rp, rs, rf, au, amm, esp, ass
                         FROM NEW_SIMULAZIONE_EDIT
@@ -313,6 +349,7 @@ function sim_contesto(int $stagione, int $giornata): array
 
     return [
         'voti'    => $voti,
+        'fanta'   => $fanta,
         'giocate' => $giocate,
         'squadre' => sim_squadre_serie_a_giocatori($stagione),
         'edit'    => $edit,
@@ -339,6 +376,9 @@ function sim_giocatore_modificabile(array $ctx, int $idGiocatore): array
     if (isset($ctx['voti'][$idGiocatore])) {
         return [false, "Il giocatore ha già un voto reale per la giornata"];
     }
+    if (isset($ctx['fanta'][$idGiocatore])) {
+        return [false, "Il giocatore ha già un voto Fantacalcio per la giornata: la fonte prevale su editing manuale e API (si aggiorna con i voti Italia)"];
+    }
     if (sim_squadra_ha_giocato($ctx, $idGiocatore) === true) {
         return [false, "La squadra di Serie A del giocatore ha già giocato: il voto reale prevale"];
     }
@@ -364,7 +404,7 @@ function sim_crea_stat_ufficio(int $idGiocatore, float $voto, int $ammonizioniRe
 {
     return [
         'id_giocatore' => $idGiocatore, 'voto' => $voto, 'sv' => false, 'trovato' => true,
-        'rufficio' => true, 'amm_reg' => $ammonizioniRegistrate, 'provvisorio' => false, 'manuale' => false, 'api' => false, 'parziale' => false,
+        'rufficio' => true, 'amm_reg' => $ammonizioniRegistrate, 'provvisorio' => false, 'manuale' => false, 'api' => false, 'parziale' => false, 'fantacalcio' => false,
         'gf' => 0, 'gs' => 0, 'rp' => 0, 'rf' => 0, 'rs' => 0, 'au' => 0, 'amm' => 0, 'esp' => 0, 'ass' => 0,
     ];
 }
@@ -387,7 +427,7 @@ function sim_gol_da_punteggio(float $punteggio, array $fasce): int
 // ------------------------------------------------------------
 function sim_stat_giocatore(array $ctx, int $idGiocatore, array &$warning, string $nome = ''): array
 {
-    $base = ['id_giocatore' => $idGiocatore, 'provvisorio' => false, 'manuale' => false, 'api' => false, 'parziale' => false,
+    $base = ['id_giocatore' => $idGiocatore, 'provvisorio' => false, 'manuale' => false, 'api' => false, 'parziale' => false, 'fantacalcio' => false,
              'gf' => 0, 'gs' => 0, 'rp' => 0, 'rf' => 0, 'rs' => 0, 'au' => 0, 'amm' => 0, 'esp' => 0, 'ass' => 0];
 
     // 1. dato reale
@@ -400,6 +440,21 @@ function sim_stat_giocatore(array $ctx, int $idGiocatore, array &$warning, strin
             'gf' => (int) $r['gf'], 'gs' => (int) $r['gs'], 'rp' => (int) $r['rp'], 'rf' => (int) $r['rf'],
             'rs' => (int) $r['rs'], 'au' => (int) $r['au'], 'amm' => (int) $r['amm'], 'esp' => (int) $r['esp'],
             'ass' => (int) $r['ass'],
+        ]);
+    }
+
+    // 1b. voto Fantacalcio (fonte parziale, primaria dopo i voti Italia): prevale su
+    //     editing manuale, API e 6 provvisorio. Un SV (asterisco) è senza voto.
+    $fc = $ctx['fanta'][$idGiocatore] ?? null;
+    if ($fc !== null) {
+        return array_merge($base, [
+            'voto'    => $fc['voto'] !== null ? (float) $fc['voto'] : null,
+            'sv'      => $fc['sv'] === 'Y' || $fc['voto'] === null,
+            'trovato' => true,
+            'fantacalcio' => true,
+            'gf' => (int) $fc['gf'], 'gs' => (int) $fc['gs'], 'rp' => (int) $fc['rp'], 'rf' => (int) $fc['rf'],
+            'rs' => (int) $fc['rs'], 'au' => (int) $fc['au'], 'amm' => (int) $fc['amm'], 'esp' => (int) $fc['esp'],
+            'ass' => (int) $fc['ass'],
         ]);
     }
 
@@ -534,6 +589,7 @@ function sim_carica_formazione(array $ctx, int $stagione, int $giornata, int $id
                             $sostitutiEntrati[] = $idCandidato;
                             $warning[] = "Squadra $idSquadra: {$t['descrizione']} senza voto, sostituito da {$candidato['descrizione']}"
                                        . ($statCandidato['provvisorio'] ? " (voto provvisorio)" : "")
+                                       . (!empty($statCandidato['fantacalcio']) ? " (voto Fantacalcio)" : "")
                                        . (!empty($statCandidato['api']) ? (!empty($statCandidato['parziale']) ? " (dato API parziale)" : " (dato API)") : "");
                             if ($ruoloInt === 1) $sostPortiere++; else $sostMovimento++;
                             break;
@@ -583,7 +639,8 @@ function sim_salva_voti_squadra($conn, int $stagione, int $giornata, int $idSqua
         foreach ($lista as $stat) $statistiche[$stat['id_giocatore']] = $stat;
     }
 
-    $conApi = sim_colonne_api($tabVoti);   // colonne api/parziale presenti (migrazione_simulazione_api.sql)?
+    $conApi   = sim_colonne_api($tabVoti);   // colonne api/parziale presenti (migrazione_simulazione_api.sql)?
+    $conFanta = sim_colonne_fanta($tabVoti); // colonna fantacalcio presente (migrazione_voti_fantacalcio.sql)?
     foreach ($risultatoSquadra['giocatori'] as $g) {
         $idGiocatore = (int) $g['id_giocatore'];
         $stat        = $statistiche[$idGiocatore] ?? null;
@@ -602,16 +659,17 @@ function sim_salva_voti_squadra($conn, int $stagione, int $giornata, int $idSqua
         $man      = !empty($stat['manuale']) ? 1 : 0;
         $apiF     = !empty($stat['api']) ? 1 : 0;
         $parz     = !empty($stat['parziale']) ? 1 : 0;
+        $fanta    = !empty($stat['fantacalcio']) ? 1 : 0;
 
         $votoS   = sprintf('%.1f', $voto);
         $totaleS = sprintf('%.2f', $totale);
         $ok = mysqli_query($conn, "INSERT INTO $tabVoti
             (stagione, giornata, id_squadra, id_giocatore, voto,
              reti, ammonizioni, espulsioni, autogol, retis,
-             rigores, rigorep, rufficio, giocata, totale, assist, provvisorio, manuale" . ($conApi ? ", api, parziale" : "") . ")
+             rigores, rigorep, rufficio, giocata, totale, assist, provvisorio, manuale" . ($conApi ? ", api, parziale" : "") . ($conFanta ? ", fantacalcio" : "") . ")
             VALUES ($stagione, $giornata, $idSquadra, $idGiocatore, $votoS,
                     {$stat['gf']}, $amm, {$stat['esp']}, {$stat['au']}, {$stat['gs']},
-                    $rigores, $rigorep, $rufficio, $giocata, $totaleS, {$stat['ass']}, $prov, $man" . ($conApi ? ", $apiF, $parz" : "") . ")");
+                    $rigores, $rigorep, $rufficio, $giocata, $totaleS, {$stat['ass']}, $prov, $man" . ($conApi ? ", $apiF, $parz" : "") . ($conFanta ? ", $fanta" : "") . ")");
         if (!$ok) throw new Exception("Scrittura $tabVoti: " . mysqli_error($conn));
     }
 }
@@ -728,7 +786,7 @@ function sim_esegui($conn, int $stagione, int $giornata, ?int $soloSquadra = nul
             champions_partite_giornata($stagione, $giornata)['partite']
         );
         if (empty($partite) && $soloSquadra === null) {
-            return ['partite_elaborate' => 0, 'partite_saltate' => [], 'warning' => [], 'provvisori' => 0, 'manuali' => 0, 'api' => 0, 'parziali' => 0];
+            return ['partite_elaborate' => 0, 'partite_saltate' => [], 'warning' => [], 'provvisori' => 0, 'manuali' => 0, 'api' => 0, 'parziali' => 0, 'fantacalcio' => 0];
         }
     } else {
         $righeCalendario = query_all("SELECT posizione, squadra AS id_squadra
@@ -881,6 +939,7 @@ function sim_esegui($conn, int $stagione, int $giornata, ?int $soloSquadra = nul
     $conApi = sim_colonne_api($tab['voti']);
     $tot = query_one("SELECT COALESCE(SUM(provvisorio),0) AS p, COALESCE(SUM(manuale),0) AS m"
                      . ($conApi ? ", COALESCE(SUM(api),0) AS a, COALESCE(SUM(parziale),0) AS pz" : "")
+                     . (sim_colonne_fanta($tab['voti']) ? ", COALESCE(SUM(fantacalcio),0) AS fc" : "")
                      . " FROM {$tab['voti']} WHERE stagione = $stagione AND giornata = $giornata");
 
     return [
@@ -891,6 +950,7 @@ function sim_esegui($conn, int $stagione, int $giornata, ?int $soloSquadra = nul
         'manuali'           => (int) ($tot['m'] ?? 0),
         'api'               => (int) ($tot['a'] ?? 0),
         'parziali'          => (int) ($tot['pz'] ?? 0),
+        'fantacalcio'       => (int) ($tot['fc'] ?? 0),
     ];
 }
 
@@ -924,6 +984,7 @@ function sim_esegui_giornata($conn, int $stagione, int $giornata, ?int $soloSqua
         $res['manuali']            += $ch['manuali'];
         $res['api']                += $ch['api'];
         $res['parziali']           += $ch['parziali'];
+        $res['fantacalcio']        += $ch['fantacalcio'];
     }
 
     // All Star Game: si ricalcola sempre nella sua giornata (i giocatori possono
@@ -940,6 +1001,7 @@ function sim_esegui_giornata($conn, int $stagione, int $giornata, ?int $soloSqua
             $res['manuali']        += $a['manuali'];
             $res['api']            += $a['api'];
             $res['parziali']       += $a['parziali'];
+            $res['fantacalcio']    += $a['fantacalcio'];
         } catch (Throwable $e) {
             $res['warning'][] = 'All Star Game non simulato: ' . $e->getMessage();
         }

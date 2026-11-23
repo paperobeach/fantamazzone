@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ChevronDown, ChevronUp, Trophy, Crown, PlayCircle, Users, ArrowRightLeft, FlaskConical, Pencil, Clock, CheckCircle2,
+  ChevronDown, ChevronUp, Trophy, Crown, PlayCircle, Users, ArrowRightLeft, FlaskConical, Pencil, Clock, CheckCircle2, FileSpreadsheet,
 } from 'lucide-react'
 import { useFetch } from '../../hooks/useFetch'
 import { getDashboardLive, getLiveDettaglio } from '../../api/client'
@@ -172,6 +172,9 @@ function PartitaLive({ stagione, p, versione = 0 }) {
 function StatoCandidato({ c }) {
   if (c.sv_manuale) return <span className="inline-flex items-center gap-1 text-violet-300"><Pencil className="w-3 h-3" aria-hidden />S.V. manuale</span>
   if (c.stato_dato === 'reale') return <span className="text-green-400">voto {fmt(c.voto, 1)}</span>
+  if (c.stato_dato === 'fantacalcio') {
+    return <span className="inline-flex items-center gap-1 text-fuchsia-300" title="Voto Fantacalcio (parziale, il voto Italia lo sostituirà)"><FileSpreadsheet className="w-3 h-3" aria-hidden />voto {fmt(c.voto, 1)} Fantacalcio</span>
+  }
   if (c.stato_dato === 'manuale') {
     return <span className="inline-flex items-center gap-1 text-violet-300"><Pencil className="w-3 h-3" aria-hidden />manuale {fmt(c.voto, 1)}</span>
   }
@@ -209,7 +212,7 @@ function ChipGiocatore({ g, tono, onEdit, conclusa = false }) {
     sub ? 'panchinaro già sicuro di giocare: subentra a un titolare senza voto' : null,
     bloccato ? 'voto ufficiale già presente: clic per i dettagli' : 'clic per modificare il voto nella simulazione',
   ].filter(Boolean).join(' · ')
-  const votoDato = conclusa && ['reale', 'api', 'api_parziale'].includes(g.stato_dato) && g.voto !== null && g.voto !== undefined
+  const votoDato = conclusa && ['reale', 'fantacalcio', 'api', 'api_parziale'].includes(g.stato_dato) && g.voto !== null && g.voto !== undefined
   return (
     <button type="button" onClick={() => onEdit(g)} title={titolo}
             className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[11px] transition-colors cursor-pointer ${TONI[sub ? 'sub' : tono]} ${bloccato ? 'opacity-70' : ''}`}>
@@ -221,7 +224,7 @@ function ChipGiocatore({ g, tono, onEdit, conclusa = false }) {
         </span>
       )}
       {g.sv_manuale && <span className="font-mono text-violet-300" title="S.V. inserito manualmente">S.V.</span>}
-      {votoDato && <span className="font-mono text-slate-200" title={g.stato_dato === 'reale' ? 'Voto ufficiale' : 'Dato API'}>{fmt(g.voto, 1)}</span>}
+      {votoDato && <span className="font-mono text-slate-200" title={g.stato_dato === 'reale' ? 'Voto ufficiale' : g.stato_dato === 'fantacalcio' ? 'Voto Fantacalcio (parziale)' : 'Dato API'}>{fmt(g.voto, 1)}</span>}
       {conclusa && g.stato_dato === 'senza_voto' && !g.sv_manuale && <span className="font-mono text-red-300" title="Senza voto">S.V.</span>}
       {g.competizioni?.includes('CHAMP') && g.competizioni?.includes('CAMP') && (
         <Crown className="w-3 h-3 text-sky-400" aria-label="Anche in Champions" />

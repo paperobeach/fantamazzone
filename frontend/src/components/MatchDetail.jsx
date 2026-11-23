@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react'
-import { ArrowRightLeft, Briefcase, ChevronDown, Clock, Pencil, Radio, MinusCircle, UserMinus, EyeOff } from 'lucide-react'
+import { ArrowRightLeft, Briefcase, ChevronDown, Clock, Pencil, Radio, MinusCircle, UserMinus, EyeOff, FileSpreadsheet } from 'lucide-react'
 import { RoleBadge } from './ui'
 import { Bandiera } from './Bandiera'
 
@@ -34,6 +34,7 @@ function NomeBandiera({ g }) {
 export function NomeGiocatore({ g }) {
   // Pagina LIVE: g.origine indica da dove arriva il voto
   //   reale = voto Serie A, senza_voto = nessun voto (sostituito / a zero)
+  //   fantacalcio = voto parziale dello sheet Fantacalcio
   // (provvisorio, manuale e ufficio sono gestiti sotto)
   if (g.origine === 'reale') {
     return (
@@ -48,6 +49,17 @@ export function NomeGiocatore({ g }) {
       <span className="inline-flex items-center gap-1.5 text-slate-500" title="Senza voto: sostituito o a zero">
         <MinusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <NomeBandiera g={g} />
+      </span>
+    )
+  }
+  // Simulazione live: voto Fantacalcio (fonte parziale, disponibile a fine partita:
+  // il voto Italia, definitivo, lo sostituirà)
+  if (g.origine === 'fantacalcio' || g.fantacalcio) {
+    return (
+      <span className="inline-flex items-center gap-1.5 flex-wrap" title="Voto Fantacalcio: fonte parziale disponibile a fine partita. Il voto Italia (definitivo) lo sostituirà.">
+        <FileSpreadsheet className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" aria-hidden="true" />
+        <NomeBandiera g={g} />
+        <span className="text-[10px] font-mono uppercase tracking-wide text-fuchsia-400">Fantacalcio</span>
       </span>
     )
   }
@@ -241,7 +253,7 @@ export function GiocatoriTable({ giocatori, soloFormazione = false }) {
       </thead>
       <tbody>
         {lista.map((g, i) => (
-          <tr key={i} className={`border-b border-white/[0.03] hover:bg-white/[0.02] ${g.riserva_ufficio ? 'bg-amber-400/[0.04]' : g.provvisorio ? 'bg-sky-400/[0.05]' : g.manuale ? 'bg-violet-400/[0.05]' : g.subentrato ? 'bg-emerald-400/[0.06]' : ''}`}>
+          <tr key={i} className={`border-b border-white/[0.03] hover:bg-white/[0.02] ${g.riserva_ufficio ? 'bg-amber-400/[0.04]' : g.provvisorio ? 'bg-sky-400/[0.05]' : g.manuale ? 'bg-violet-400/[0.05]' : g.fantacalcio ? 'bg-fuchsia-400/[0.05]' : g.subentrato ? 'bg-emerald-400/[0.06]' : ''}`}>
             <td className="px-3 py-2"><RoleBadge ruolo={g.ruolo} /></td>
             <td className="px-3 py-2 text-slate-300 font-medium">
               <div className="flex items-center gap-x-2 gap-y-1 flex-wrap">

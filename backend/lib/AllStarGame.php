@@ -69,7 +69,7 @@ const ASG_ID_OVEST = 902;
 const ASG_CODICE_TURNO = "AS";
 
 /** Sotto questa % di presenze nel fantacampionato il giocatore è proposto di default in tribuna. */
-const ASG_SOGLIA_PRESENZE_TRIBUNA = 20;
+const ASG_SOGLIA_PRESENZE_TRIBUNA = 40;
 
 /** Partita su campo neutro: il fattore casa non si applica. */
 const ASG_FATTORE_CASA_APPLICATO = false;
@@ -680,8 +680,11 @@ function asg_dettaglio(int $stagione, int $giornata, string $fonte = "auto"): ?a
     $extraRis = $fonte === "reale" ? "NULL AS calcolato_il, NULL AS simulato_da" : "r.calcolato_il, r.simulato_da";
     $rc = $fonte === "reale" ? false : @mysqli_query($conn, "SHOW COLUMNS FROM $tVoti LIKE 'parziale'");
     $conApi = $rc && mysqli_num_rows($rc) > 0;
-    $extra = $fonte === "reale" ? "0 AS provvisorio, 0 AS manuale, 0 AS api, 0 AS parziale"
-           : "v.provvisorio, v.manuale" . ($conApi ? ", v.api, v.parziale" : ", 0 AS api, 0 AS parziale");
+    $rf = $fonte === "reale" ? false : @mysqli_query($conn, "SHOW COLUMNS FROM $tVoti LIKE 'fantacalcio'");
+    $conFanta = $rf && mysqli_num_rows($rf) > 0;   // colonna fantacalcio (migrazione_voti_fantacalcio.sql)
+    $extra = $fonte === "reale" ? "0 AS provvisorio, 0 AS manuale, 0 AS api, 0 AS parziale, 0 AS fantacalcio"
+           : "v.provvisorio, v.manuale" . ($conApi ? ", v.api, v.parziale" : ", 0 AS api, 0 AS parziale")
+             . ($conFanta ? ", v.fantacalcio" : ", 0 AS fantacalcio");
 
     $r = query_one("SELECT
             r.id_squadra, r.id_squadra_a,
@@ -728,12 +731,14 @@ function asg_dettaglio(int $stagione, int $giornata, string $fonte = "auto"): ?a
         $v["manuale"]          = (int) $v["manuale"] === 1;
         $v["api"]              = (int) $v["api"] === 1;
         $v["parziale"]         = (int) $v["parziale"] === 1;
+        $v["fantacalcio"]      = (int) $v["fantacalcio"] === 1;
         $v["subentrato"]       = (int) ($v["maglia"] ?? 0) > 11 && (int) $v["giocata"] === 1 && !$v["riserva_ufficio"];
         $v["origine"] = $v["riserva_ufficio"] ? "ufficio"
                       : ($v["provvisorio"] ? "provvisorio"
                       : ($v["manuale"] ? "manuale"
+                      : ($v["fantacalcio"] ? "fantacalcio"
                       : ($v["api"] ? ($v["parziale"] ? "api_parziale" : "api")
-                      : ((int) $v["giocata"] === 1 ? "reale" : "senza_voto"))));
+                      : ((int) $v["giocata"] === 1 ? "reale" : "senza_voto")))));
         $per_squadra[(int) $v["id_squadra"]][] = $v;
     }
 
@@ -881,7 +886,7 @@ function asg_controlla_formazione(int $stagione, int $giornata, int $idLato): vo
 function asg_sim_esegui($conn, int $stagione, int $giornata, ?string $utente = null): array
 {
     mysqli_set_charset($conn, "utf8mb4");
-    $vuoto = ["partite_elaborate" => 0, "partite_saltate" => [], "warning" => [], "provvisori" => 0, "manuali" => 0, "api" => 0, "parziali" => 0];
+    $vuoto = ["partite_elaborate" => 0, "partite_saltate" => [], "warning" => [], "provvisori" => 0, "manuali" => 0, "api" => 0, "parziali" => 0, "fantacalcio" => 0];
     if (!asg_in_giornata($stagione, $giornata)) return $vuoto;
 
     $config = caricaConfigurazioneCalcolo($conn, $stagione);
@@ -998,6 +1003,7 @@ function asg_sim_esegui($conn, int $stagione, int $giornata, ?string $utente = n
     $conApi = sim_colonne_api(ASG_TAB_SIM_VOTI);
     $tot = query_one("SELECT COALESCE(SUM(provvisorio),0) AS p, COALESCE(SUM(manuale),0) AS m"
                      . ($conApi ? ", COALESCE(SUM(api),0) AS a, COALESCE(SUM(parziale),0) AS pz" : "")
+                     . (sim_colonne_fanta(ASG_TAB_SIM_VOTI) ? ", COALESCE(SUM(fantacalcio),0) AS fc" : "")
                      . " FROM " . ASG_TAB_SIM_VOTI . " WHERE stagione = $stagione AND giornata = $giornata");
     return [
         "partite_elaborate" => $elaborate,
@@ -1007,6 +1013,7 @@ function asg_sim_esegui($conn, int $stagione, int $giornata, ?string $utente = n
         "manuali"           => (int) ($tot["m"] ?? 0),
         "api"               => (int) ($tot["a"] ?? 0),
         "parziali"          => (int) ($tot["pz"] ?? 0),
+        "fantacalcio"       => (int) ($tot["fc"] ?? 0),
     ];
 }
 

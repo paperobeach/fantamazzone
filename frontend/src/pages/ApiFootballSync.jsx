@@ -56,7 +56,7 @@ function Report({ r }) {
         r.simulazione.aggiornata
           ? <Avviso tono="green" icona={CheckCircle2}>
               Simulazione della giornata {r.simulazione.giornata} aggiornata: {r.simulazione.api} giocatori con dati API
-              {r.simulazione.parziali > 0 ? ` (${r.simulazione.parziali} di partite in corso)` : ''}, {r.simulazione.provvisori} con 6 provvisorio, {r.simulazione.manuali} manuali.
+              {r.simulazione.parziali > 0 ? ` (${r.simulazione.parziali} di partite in corso)` : ''}, {r.simulazione.fantacalcio > 0 ? `${r.simulazione.fantacalcio} con voto Fantacalcio, ` : ''}{r.simulazione.provvisori} con 6 provvisorio, {r.simulazione.manuali} manuali.
             </Avviso>
           : <p className="text-xs text-slate-500">Simulazione non aggiornata: {r.simulazione.motivo}</p>
       )}

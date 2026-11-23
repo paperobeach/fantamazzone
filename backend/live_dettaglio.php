@@ -12,7 +12,9 @@
 //                        aggiunge ai giocatori i flag "provvisorio"
 //                        (6 provvisorio), "manuale" (editing manuale) e
 //                        "api" / "parziale" (statistiche API, anche di
-//                        una partita ancora in corso).
+//                        una partita ancora in corso) e "fantacalcio" (voto
+//                        parziale dello sheet Fantacalcio, fonte primaria dopo
+//                        i voti Italia).
 // Con competizione=CHAMP il dettaglio è quello della partita di Champions
 // della giornata (id_squadra = squadra di casa): reale = NEW_RISULTATI_CHAMP /
 // NEW_VOTI_CHAMP, simulazione = NEW_SIMULAZIONE_*_CHAMP; le formazioni sono
@@ -88,8 +90,12 @@ $extraChamp = $champ
 // Colonne api/parziale (statistiche API, migrazione_simulazione_api.sql): facoltative
 $rc = $fonte === "reale" ? false : @mysqli_query($conn, "SHOW COLUMNS FROM $tVoti LIKE 'parziale'");
 $conApi = $rc && mysqli_num_rows($rc) > 0;
-$extra = $fonte === "reale" ? "0 AS provvisorio, 0 AS manuale, 0 AS api, 0 AS parziale"
-       : "v.provvisorio, v.manuale" . ($conApi ? ", v.api, v.parziale" : ", 0 AS api, 0 AS parziale");
+// Colonna fantacalcio (voti Fantacalcio, migrazione_voti_fantacalcio.sql): facoltativa
+$rf = $fonte === "reale" ? false : @mysqli_query($conn, "SHOW COLUMNS FROM $tVoti LIKE 'fantacalcio'");
+$conFanta = $rf && mysqli_num_rows($rf) > 0;
+$extra = $fonte === "reale" ? "0 AS provvisorio, 0 AS manuale, 0 AS api, 0 AS parziale, 0 AS fantacalcio"
+       : "v.provvisorio, v.manuale" . ($conApi ? ", v.api, v.parziale" : ", 0 AS api, 0 AS parziale")
+         . ($conFanta ? ", v.fantacalcio" : ", 0 AS fantacalcio");
 
 $r = query_one("SELECT
         r.id_squadra, r.id_squadra_a,
@@ -140,6 +146,7 @@ foreach ($voti_raw as $v) {
     $v["manuale"]          = (int) $v["manuale"] === 1;
     $v["api"]              = (int) $v["api"] === 1;
     $v["parziale"]         = (int) $v["parziale"] === 1;
+    $v["fantacalcio"]      = (int) $v["fantacalcio"] === 1;
     // Subentrato dalla panchina: maglia > 11, voto valido (giocata = 1),
     // non riserva d'ufficio
     $v["subentrato"]       = (int) ($v["maglia"] ?? 0) > 11
@@ -149,8 +156,9 @@ foreach ($voti_raw as $v) {
     $v["origine"] = $v["riserva_ufficio"] ? "ufficio"
                   : ($v["provvisorio"] ? "provvisorio"
                   : ($v["manuale"] ? "manuale"
+                  : ($v["fantacalcio"] ? "fantacalcio"
                   : ($v["api"] ? ($v["parziale"] ? "api_parziale" : "api")
-                  : ((int) $v["giocata"] === 1 ? "reale" : "senza_voto"))));
+                  : ((int) $v["giocata"] === 1 ? "reale" : "senza_voto")))));
     $per_squadra[(int) $v["id_squadra"]][] = $v;
 }
 

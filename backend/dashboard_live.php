@@ -243,14 +243,15 @@ function dl_giocatore(array $r, array $ctx, array $perSquadra, int $ora): array
     $sn = $sa !== null ? sim_norm($sa) : "";
     $partita = $sn !== "" ? ($perSquadra[$sn] ?? null) : null;
 
-    // Dato usato dalla simulazione: reale | senza voto | editing manuale | dato API (anche parziale) | 6 provvisorio
+    // Dato usato dalla simulazione: reale | fantacalcio | senza voto | editing manuale | dato API (anche parziale) | 6 provvisorio
     $warn = [];
     $stat = sim_stat_giocatore($ctx, $id, $warn, (string) $r["giocatore"]);
     $sv   = (bool) $stat["sv"];
     $stato = isset($ctx["voti"][$id]) ? ($sv ? "senza_voto" : "reale")
+           : (isset($ctx["fanta"][$id]) ? ($sv ? "senza_voto" : "fantacalcio")
            : (!empty($stat["manuale"]) ? ($sv ? "senza_voto" : "manuale")
            : (!empty($stat["api"]) ? (!empty($stat["parziale"]) ? "api_parziale" : "api")
-           : ($sv ? "senza_voto" : "provvisorio")));
+           : ($sv ? "senza_voto" : "provvisorio"))));
     [$modificabile] = sim_giocatore_modificabile($ctx, $id);
 
     return [

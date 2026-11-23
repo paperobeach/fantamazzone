@@ -11,7 +11,8 @@
 //      Giocatori in formazione (titolari + panchina) della squadra per
 //      la giornata in corso, con il dato usato dalla simulazione e il
 //      flag "modificabile" (squadra di Serie A non ancora scesa in
-//      campo e nessun voto reale). "stato_dato": reale | manuale | api |
+//      campo e nessun voto reale). "stato_dato": reale | fantacalcio (voto
+//      parziale dello sheet Fantacalcio) | manuale | api |
 //      api_parziale (partita di Serie A in corso) | senza_voto | provvisorio.
 //      Con competizione=CHAMP la formazione
 //      è quella effettiva di Champions (distinta se ammessa e salvata).
@@ -104,12 +105,14 @@ if ($metodo === "GET") {
         $reale = $ctx["voti"][$id] ?? null;
         $warn  = [];
         $stat  = sim_stat_giocatore($ctx, $id, $warn, (string) $r["descrizione"]);
+        $fanta = $ctx["fanta"][$id] ?? null;
         $stato_dato = $reale !== null ? "reale"
+                    : ($fanta !== null ? "fantacalcio"
                     : (!empty($stat["manuale"]) ? "manuale"
                     : (!empty($stat["api"]) ? (!empty($stat["parziale"]) ? "api_parziale" : "api")
-                    : (!empty($stat["sv"]) ? "senza_voto" : "provvisorio")));
+                    : (!empty($stat["sv"]) ? "senza_voto" : "provvisorio"))));
 
-        $dato = $reale ?? (!empty($stat["manuale"]) ? ($ctx["edit"][$id] ?? null)
+        $dato = $reale ?? $fanta ?? (!empty($stat["manuale"]) ? ($ctx["edit"][$id] ?? null)
                          : (!empty($stat["api"]) ? $stat : null));
         $out[] = [
             "id_giocatore" => $id,

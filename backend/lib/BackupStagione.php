@@ -72,6 +72,7 @@ function bks_tabelle_backup(): array
         // import Serie A
         "NEW_CALENDARIO_SERIE_A"    => "Calendario Serie A importato",
         "NEW_VOTI_SERIE_A"          => "Voti Serie A importati",
+        "NEW_VOTI_FANTACALCIO"      => "Voti Fantacalcio importati (parziali)",
         // calendari della lega
         "NEW_CALENDARIO"            => "Calendario di campionato",
         "NEW_CALENDARIO_CHAMP"      => "Calendario Champions",

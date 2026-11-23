@@ -366,6 +366,7 @@ export default function LiveGiornata() {
             <CheckCircle2 className="w-4 h-4" /> Simulazione completata: {esito.partite_elaborate} partite di campionato
             {esito.champions_elaborate > 0 && ` e ${esito.champions_elaborate} di Champions`}
             {esito.asg_elaborate > 0 && `${esito.champions_elaborate > 0 ? ' e' : ','} l'All Star Game`}
+            {esito.fantacalcio > 0 && `, ${esito.fantacalcio} voti Fantacalcio`}
             {esito.provvisori > 0 && `, ${esito.provvisori} voti provvisori`}
             {esito.manuali > 0 && `, ${esito.manuali} manuali`}.
           </p>

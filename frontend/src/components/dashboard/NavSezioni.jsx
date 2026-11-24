@@ -39,7 +39,13 @@ export const SEZIONI_AREA = {
     { id: 'match-scelte',          label: 'Scelte' },
     { id: 'match-scelte-avv',      label: 'Scelte avversario' },
   ],
-  storia: [], fortuna: [], finanza: [],
+  fortuna: [
+    { id: 'fort-formazione', label: 'Scelte di formazione' },
+    { id: 'fort-mercato',    label: 'Scelte di mercato' },
+    { id: 'fort-avversari',  label: 'Avversari di giornata' },
+    { id: 'fort-calendario', label: 'Calendario globale' },
+  ],
+  storia: [], finanza: [],
 }
 
 // Filtro giocatori: `viste` è un elenco con almeno una voce. Con entrambe attive ('SCHIERATI' e 'ROSA')
@@ -142,7 +148,8 @@ function PannelloConfig({ config, onChange, onClose, soloCompetizione = false })
   )
 }
 
-export function BarraSezioni({ sezioni, config, onConfig, soloCompetizione = false }) {
+// senzaConfig: nasconde la rotellina (aree che non dipendono da competizione e filtro giocatori)
+export function BarraSezioni({ sezioni, config, onConfig, soloCompetizione = false, senzaConfig = false }) {
   const barraRef = useRef(null)
   const listaRef = useRef(null)
   const [attiva, setAttiva] = useState(sezioni[0]?.id ?? null)
@@ -226,7 +233,7 @@ export function BarraSezioni({ sezioni, config, onConfig, soloCompetizione = fal
           </div>
         </div>
 
-        <button type="button" onClick={() => setAperto(a => !a)} aria-expanded={aperto} aria-label="Personalizza la visualizzazione"
+        {!senzaConfig && <button type="button" onClick={() => setAperto(a => !a)} aria-expanded={aperto} aria-label="Personalizza la visualizzazione"
                 title="Personalizza la visualizzazione"
                 className={`flex-shrink-0 inline-flex items-center gap-1.5 px-2 py-1.5 rounded-full border text-xs transition-colors ${
                   aperto ? 'border-grass-500/50 text-grass-300 bg-grass-500/10' : 'border-white/10 text-slate-300 hover:text-white hover:border-white/25'}`}>
@@ -245,9 +252,9 @@ export function BarraSezioni({ sezioni, config, onConfig, soloCompetizione = fal
             </span>
           )}
           <Settings className="w-4 h-4" />
-        </button>
+        </button>}
       </div>
-      {aperto && <PannelloConfig config={config} onChange={onConfig} onClose={() => setAperto(false)} soloCompetizione={soloCompetizione} />}
+      {aperto && !senzaConfig && <PannelloConfig config={config} onChange={onConfig} onClose={() => setAperto(false)} soloCompetizione={soloCompetizione} />}
     </div>
   )
 }

@@ -16,6 +16,7 @@ import { BarraSezioni, SEZIONI_AREA, CONFIG_DEFAULT, visteAttive, vistaPrincipal
 import { BarraSelezione } from '../components/dashboard/SelezioneMetriche'
 import { useSelezioneMetriche } from '../components/dashboard/metriche'
 import AreaMatchPassati from '../components/dashboard/AreaMatchPassati'
+import AreaFortuna from '../components/dashboard/AreaFortuna'
 import { AreaStoria, AreaInArrivo } from '../components/dashboard/AreeMinori'
 
 // ── Aree ─────────────────────────────────────────────────────
@@ -157,7 +158,7 @@ export default function DashboardSquadra() {
         <NavAree value={area} onChange={setArea} />
       </div>
 
-      <BarraSezioni sezioni={SEZIONI_AREA[area] ?? []} config={config} onConfig={setConfig} />
+      <BarraSezioni sezioni={SEZIONI_AREA[area] ?? []} config={config} onConfig={setConfig} senzaConfig={area === 'fortuna'} />
 
       {area === 'statistiche' && (
         <AreaStatistiche d={d} stagione={d.stagione} idSquadra={idSquadra} competizione={competizione} vista={vista} vistaAlt={vistaAlt} ctx={ctx} />
@@ -170,7 +171,8 @@ export default function DashboardSquadra() {
       {area === 'andamento' && <AreaAndamento d={d} competizione={competizione} ctx={ctx} />}
       {area === 'confronta' && <AreaConfronta d={d} competizione={competizione} ctx={ctx} />}
       {area === 'storia'    && <AreaStoria d={d} />}
-      {(area === 'fortuna' || area === 'finanza') && <AreaInArrivo titolo={titoloArea} />}
+      {area === 'fortuna'   && <AreaFortuna stagione={d.stagione} idSquadra={idSquadra} />}
+      {area === 'finanza'   && <AreaInArrivo titolo={titoloArea} />}
     </div>
   )
 }

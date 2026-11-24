@@ -643,6 +643,17 @@ export const getDashboardAnalisiMatch = (stagione, id_squadra, competizione = 'C
     ...(giornata !== null && giornata !== undefined ? { giornata } : {}),
   })
 
+// Area "Analizza fortuna/sfortuna" della dashboard di squadra (solo campionato, giornate chiuse).
+// sezione: formazione | mercato | avversari | calendario.
+// La sezione "formazione" calcola tutte le formazioni possibili giornata per giornata e può rispondere
+// in modo parziale (completo = false): va richiamata finché completo è true.
+// sogliaRarita (1-50, %): frequenza sotto cui un evento è "raro" (solo avversari).
+export const getDashboardFortuna = (stagione, id_squadra, sezione, sogliaRarita = null) =>
+  get('dashboard_fortuna.php', {
+    stagione, id_squadra, sezione,
+    ...(sogliaRarita !== null && sogliaRarita !== undefined ? { soglia_rarita: sogliaRarita } : {}),
+  })
+
 // Richiamo LIVE dell'intestazione della dashboard: finestra della giornata,
 // risultato (reale o simulato) delle partite della squadra, giocatori delle
 // prossime partite di Serie A di oggi e primi panchinari.

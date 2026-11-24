@@ -896,6 +896,26 @@ CREATE TABLE `NEW_FORMAZIONI_CK` (
 -- --------------------------------------------------------
 
 --
+-- Struttura della tabella `NEW_FORTUNA_CACHE`
+--
+-- Cache dell'analisi per giornata di "Analizza fortuna/sfortuna" (Dashboard squadra).
+-- Vedi Script DB/NEW_FORTUNA_CACHE.sql.
+--
+
+CREATE TABLE `NEW_FORTUNA_CACHE` (
+  `stagione`     int         NOT NULL,
+  `id_squadra`   int         NOT NULL,
+  `giornata`     int         NOT NULL,
+  `versione`     int         NOT NULL DEFAULT '1',
+  `firma`        char(32)    NOT NULL,
+  `payload`      mediumtext  NOT NULL,
+  `calcolato_il` datetime    NOT NULL,
+  PRIMARY KEY (`stagione`,`id_squadra`,`giornata`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Struttura della tabella `NEW_GENERALE`
 --
 

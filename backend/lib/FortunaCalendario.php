@@ -58,6 +58,22 @@ function fortuna_gol_da_punteggio(float $punteggio, array $fasce): int
         if ($a  !== null && $punteggio > (float) $a)  continue;
         return (int) ($f['gol'] ?? 0);
     }
+
+    // Punteggio oltre l'ultima fascia configurata: la scala dei gol prosegue con lo
+    // stesso passo dell'ultima fascia (es. 101-104.9 = 9 gol -> 105-108.9 = 10, ...),
+    // invece di fermarsi a 0 gol.
+    $ultima = null;
+    foreach ($fasce as $f) {
+        if (($f['a'] ?? null) === null || ($f['da'] ?? null) === null) continue;
+        if ($ultima === null || (float) $f['a'] > (float) $ultima['a']) $ultima = $f;
+    }
+    if ($ultima !== null && $punteggio > (float) $ultima['a']) {
+        $passo  = max(1.0, round((float) $ultima['a'] - (float) $ultima['da'] + 0.1, 2));
+        $inizio = (float) $ultima['da'] + $passo;
+        $gol    = (int) ($ultima['gol'] ?? 0);
+        if ($punteggio >= $inizio) $gol += 1 + (int) floor(($punteggio - $inizio) / $passo);
+        return $gol;
+    }
     return 0;
 }
 

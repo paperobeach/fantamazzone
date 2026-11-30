@@ -36,6 +36,7 @@ const RiaperturaGiornata = lazy(() => import('./pages/RiaperturaGiornata'))
 const ImportaCalendarioSerieA = lazy(() => import('./pages/ImportaCalendarioSerieA'))
 const ResetStagione = lazy(() => import('./pages/ResetStagione'))
 const RipristinoStagione = lazy(() => import('./pages/RipristinoStagione'))
+const LogErrori = lazy(() => import('./pages/LogErrori'))
 const RaccordoGiocatori = lazy(() => import('./pages/RaccordoGiocatori'))
 const AggiornaListaGiocatori = lazy(() => import('./pages/AggiornaListaGiocatori'))
 const AiTest = lazy(() => import('./pages/AiTest'))
@@ -227,6 +228,9 @@ function AppShell() {
                   } />
                   <Route path="/ripristino-stagione" element={
                     <AdminRoute><RipristinoStagione /></AdminRoute>
+                  } />
+                  <Route path="/log-errori" element={
+                    <AdminRoute><LogErrori /></AdminRoute>
                   } />
                   <Route path="*"            element={<Navigate to="/" replace />} />
                 </Routes>

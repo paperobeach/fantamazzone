@@ -3,9 +3,9 @@
 // Tutte le chiamate all'API PHP backend
 // ============================================================
 
-const BASE_URL = import.meta.env.VITE_API_URL ?? '/api'
+import { segnalaErrore } from '../lib/segnalaErrori'
 
-// ── Fetch helper ─────────────────────────────────────────────
+const BASE_URL = import.meta.env.VITE_API_URL ?? '/api'
 
 // ── Gestione errori ──────────────────────────────────────────
 // Il backend PHP restituisce, in caso di errore, il body:
@@ -14,6 +14,17 @@ const BASE_URL = import.meta.env.VITE_API_URL ?? '/api'
 // esistente che legge semplicemente e.message; in più espone e.code e
 // e.status per chi in futuro volesse reagire in modo specifico
 // (es. AUTH_ERROR -> logout automatico).
+//
+// Errori "di trasporto" (la richiesta non ha ottenuto una risposta HTTP valida).
+// Il browser li segnala con messaggi tecnici e diversi tra loro ("Failed to fetch"
+// su Chrome/Edge, "Load failed" su Safari, "NetworkError when attempting to fetch
+// resource" su Firefox): qui vengono tradotti in messaggi comprensibili e
+// classificati con un codice:
+//   OFFLINE        il dispositivo non ha connessione
+//   NETWORK_ERROR  connessione caduta / server irraggiungibile / risposta interrotta
+//   TIMEOUT        il server non ha risposto entro il tempo massimo
+//   BAD_RESPONSE   il server ha risposto ma non con un JSON valido
+//   SERVER_ERROR   risposta HTTP 5xx senza il body di errore standard
 
 class ApiError extends Error {
   constructor(message, code, status, details) {
@@ -27,15 +38,137 @@ class ApiError extends Error {
   }
 }
 
+// Tempi massimi: i valori sono volutamente superiori ai set_time_limit() del backend
+// (GET lenti: fortuna/calendario fino a 120 s; POST admin/AI fino a 300 s), così
+// il front end non interrompe mai un'operazione che il server sta ancora eseguendo.
+const TIMEOUT_GET_MS  = 130_000
+const TIMEOUT_POST_MS = 330_000
+// Le sole GET (idempotenti) vengono ritentate automaticamente in caso di caduta di rete
+// momentanea o di 502/503/504; le POST MAI (rischio di duplicare un'operazione).
+const TENTATIVI_GET = 3
+const STATUS_RITENTABILI = [502, 503, 504]
+
+const pausa = ms => new Promise(r => setTimeout(r, ms))
+
+function messaggioHttp(status) {
+  if (status === 429)  return 'Troppe richieste in poco tempo: attendi qualche secondo e riprova.'
+  if (status === 404)  return 'Servizio non trovato (HTTP 404). Se il problema persiste, segnalalo all\'amministratore.'
+  if (status === 401 || status === 403) return 'Operazione non consentita (HTTP ' + status + ').'
+  if (status >= 500)   return `Il server ha avuto un problema (HTTP ${status}). Riprova tra qualche istante.`
+  return `Errore imprevisto (HTTP ${status}).`
+}
+
+function erroreRete(e, scrittura) {
+  // Traccia tecnica solo in console (utile per la diagnosi, non per l'utente)
+  console.warn('[API] errore di rete:', e?.name, e?.message)
+  const err = (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ? new ApiError('Sei offline: controlla la connessione a Internet e riprova.', 'OFFLINE', 0)
+    : new ApiError('Impossibile contattare il server: la connessione è caduta o il server non risponde. Di solito è un problema temporaneo: riprova tra qualche istante.', 'NETWORK_ERROR', 0)
+  if (scrittura) {
+    err.message += ' Non è certo che l\'operazione sia stata registrata: controlla lo stato prima di ripeterla.'
+  }
+  err.tecnico = e?.message
+  return err
+}
+
+function erroreTimeout(scrittura) {
+  const err = new ApiError('Il server non ha risposto in tempo. Riprova tra qualche istante.', 'TIMEOUT', 0)
+  if (scrittura) {
+    err.message += ' Non è certo che l\'operazione sia stata registrata: controlla lo stato prima di ripeterla.'
+  }
+  return err
+}
+
 function parseErrorBody(body, resStatus) {
   const err = body?.error
   // Nuovo formato: { error: { code, message, status, details? } }
   if (err && typeof err === 'object') {
-    return new ApiError(err.message ?? `HTTP ${resStatus}`, err.code ?? 'UNKNOWN', err.status ?? resStatus, err.details)
+    return new ApiError(err.message ?? messaggioHttp(resStatus), err.code ?? 'UNKNOWN', err.status ?? resStatus, err.details)
   }
   // Fallback di compatibilità: vecchio formato { error: "messaggio" }
-  // o risposta non conforme.
-  return new ApiError(err ?? `HTTP ${resStatus}`, 'UNKNOWN', resStatus)
+  if (typeof err === 'string' && err) return new ApiError(err, 'UNKNOWN', resStatus)
+  // Risposta non conforme (tipicamente pagina HTML di errore del server/hosting)
+  return new ApiError(messaggioHttp(resStatus), resStatus >= 500 ? 'SERVER_ERROR' : 'UNKNOWN', resStatus)
+}
+
+// Esegue la fetch con timeout e (solo per le GET) tentativi automatici.
+// Lancia sempre un ApiError, mai il TypeError grezzo del browser.
+// Se un tentativo fallisce ma un successivo riesce, l'episodio viene comunque
+// archiviato (recuperato = true): e' il segnale piu' utile per capire la
+// frequenza reale delle cadute di rete anche quando l'utente non le vede.
+async function richiesta(url, options, { tentativi = 1, timeoutMs, scrittura = false, endpoint = '' }) {
+  const inizio = performance.now()
+  const metodo = options?.method ?? 'GET'
+  let ultimo
+  for (let i = 0; i < tentativi; i++) {
+    if (i > 0) await pausa(600 * i)
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+    try {
+      const res = await fetch(url, { ...options, signal: ctrl.signal })
+      if (STATUS_RITENTABILI.includes(res.status) && i < tentativi - 1) {
+        ultimo = new ApiError(messaggioHttp(res.status), 'SERVER_ERROR', res.status)
+        continue
+      }
+      if (ultimo && res.status < 500) {
+        segnalaErrore({
+          codice: ultimo.code, http: ultimo.status, metodo, endpoint, messaggio: ultimo.message,
+          tecnico: ultimo.tecnico, durata_ms: Math.round(performance.now() - inizio),
+          tentativi: i + 1, recuperato: true,
+        })
+      }
+      return res
+    } catch (e) {
+      if (ctrl.signal.aborted) {                                  // niente retry su timeout
+        const t = erroreTimeout(scrittura)
+        t.tentativi = i + 1
+        throw t
+      }
+      ultimo = erroreRete(e, scrittura)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  ultimo.tentativi = tentativi
+  throw ultimo
+}
+
+// Legge il body come JSON. Distingue: body vuoto (null), JSON valido, contenuto non JSON
+// (es. warning PHP o pagina HTML dell'hosting) e caduta di rete a metà lettura.
+async function leggiJson(res, scrittura) {
+  let testo
+  try {
+    testo = await res.text()
+  } catch (e) {
+    throw erroreRete(e, scrittura)
+  }
+  if (!testo.trim()) return null
+  try {
+    return JSON.parse(testo)
+  } catch {
+    console.warn('[API] risposta non JSON (HTTP ' + res.status + '):', testo.slice(0, 300))
+    return { __nonJson: true }
+  }
+}
+
+function rispostaNonValida(res) {
+  return new ApiError(
+    'Il server ha inviato una risposta non valida. Riprova; se il problema persiste, segnalalo all\'amministratore.',
+    'BAD_RESPONSE', res.status,
+  )
+}
+
+// Errori che meritano di finire nell'archivio: trasporto, risposta non valida, 5xx.
+// Gli errori "normali" (validazione, permessi, ecc.: 4xx) no.
+const CODICI_SEGNALABILI = new Set(['NETWORK_ERROR', 'OFFLINE', 'TIMEOUT', 'BAD_RESPONSE', 'SERVER_ERROR'])
+
+function segnalaSeServe(e, { metodo, endpoint, inizio }) {
+  if (!(e instanceof ApiError)) return
+  if (!CODICI_SEGNALABILI.has(e.code) && !(e.status >= 500)) return
+  segnalaErrore({
+    codice: e.code, http: e.status, metodo, endpoint, messaggio: e.message, tecnico: e.tecnico,
+    durata_ms: Math.round(performance.now() - inizio), tentativi: e.tentativi ?? 1, recuperato: false,
+  })
 }
 
 // Id della squadra di chi sta guardando (id utente = id squadra): serve al backend
@@ -49,35 +182,46 @@ async function get(endpoint, params = {}) {
   Object.entries(params).forEach(([k, v]) => {
     if (v !== null && v !== undefined) url.searchParams.set(k, v)
   })
-  const res = await fetch(url.toString())
-  if (!res.ok) {
-    const body = await res.json().catch(() => null)
-    throw parseErrorBody(body, res.status)
+  const inizio = performance.now()
+  try {
+    const res = await richiesta(url.toString(), {}, { tentativi: TENTATIVI_GET, timeoutMs: TIMEOUT_GET_MS, endpoint })
+    const data = await leggiJson(res, false)
+    if (!res.ok) throw parseErrorBody(data?.__nonJson ? null : data, res.status)
+    if (data?.__nonJson) throw rispostaNonValida(res)
+    return data
+  } catch (e) {
+    segnalaSeServe(e, { metodo: 'GET', endpoint, inizio })
+    throw e
   }
-  return res.json()
+}
+
+// Scrittura (POST JSON o multipart): nessun tentativo automatico.
+async function invia(endpoint, options) {
+  const inizio = performance.now()
+  try {
+    const res = await richiesta(`${BASE_URL}/${endpoint}`, options, { tentativi: 1, timeoutMs: TIMEOUT_POST_MS, scrittura: true, endpoint })
+    const data = await leggiJson(res, true)
+    if (!res.ok) throw parseErrorBody(data?.__nonJson ? null : data, res.status)
+    if (data?.__nonJson) throw rispostaNonValida(res)
+    return data
+  } catch (e) {
+    segnalaSeServe(e, { metodo: options?.method ?? 'POST', endpoint, inizio })
+    throw e
+  }
 }
 
 async function post(endpoint, body = {}) {
-  const res = await fetch(`${BASE_URL}/${endpoint}`, {
+  return invia(endpoint, {
     method:  'POST',
     headers: { 'Content-Type': 'application/json' },
     body:    JSON.stringify(body),
   })
-  const data = await res.json().catch(() => null)
-  if (!res.ok) throw parseErrorBody(data, res.status)
-  return data
 }
 
 // Upload multipart/form-data (es. import Excel). Niente header
 // Content-Type: il browser imposta da solo il boundary corretto.
 async function postFile(endpoint, formData) {
-  const res = await fetch(`${BASE_URL}/${endpoint}`, {
-    method: 'POST',
-    body:   formData,
-  })
-  const data = await res.json().catch(() => null)
-  if (!res.ok) throw parseErrorBody(data, res.status)
-  return data
+  return invia(endpoint, { method: 'POST', body: formData })
 }
 
 // ── Sistema ──────────────────────────────────────────────────
@@ -726,3 +870,8 @@ export const mercato2AnnullaUltima = (stagione) => post2(stagione, { azione: 'an
 export const mercato2Aggiudica = (stagione, id_giocatore, id_squadra_aggiudicataria, prezzo) =>
   post2(stagione, { azione: 'aggiudica', id_giocatore, id_squadra_aggiudicataria, prezzo })
 export const mercato2Passa = (stagione) => post2(stagione, { azione: 'passa' })
+
+// ── Admin: archivio errori di comunicazione (NEW_LOG_ERRORI) ──────────────
+// azione: 'riepilogo' | 'elenco' | 'elimina'
+export const adminLogErrori = (stagione, { utenza, password, azione = 'riepilogo', ...extra }) =>
+  post('admin/log_errori.php', { stagione, utenza, password, azione, ...extra })

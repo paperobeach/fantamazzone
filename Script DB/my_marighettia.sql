@@ -1114,6 +1114,46 @@ CREATE TABLE `NEW_KULOVIC` (
 -- --------------------------------------------------------
 
 --
+-- Struttura della tabella `NEW_LOG_ERRORI`
+--
+-- Archivio degli errori di comunicazione per l'analisi (pagina admin
+-- "Log errori"). Due origini:
+--   CLIENT  rilevato dal browser (api/client.js): rete caduta ("Failed to
+--           fetch"), timeout, risposta non valida, HTTP 5xx. Vale anche per
+--           le richieste poi andate a buon fine con un nuovo tentativo
+--           automatico (recuperato = 'Y'). Scritto da log_errori.php.
+--   SERVER  rilevato da PHP (lib/LogErrori.php): fatal error e risposte 5xx.
+-- Le date sono in UTC. Pulizia automatica dei record piu' vecchi di 60 giorni.
+--
+
+CREATE TABLE `NEW_LOG_ERRORI` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `data_ora` datetime NOT NULL COMMENT 'UTC',
+  `origine` varchar(6) NOT NULL DEFAULT 'CLIENT' COMMENT 'CLIENT | SERVER',
+  `stagione` int NOT NULL DEFAULT '0',
+  `id_utente` int DEFAULT NULL COMMENT 'NEW_UTENZE.id se l utente era connesso',
+  `pagina` varchar(120) NOT NULL DEFAULT '' COMMENT 'Pagina del sito in cui e avvenuto (solo client)',
+  `metodo` varchar(6) NOT NULL DEFAULT '',
+  `endpoint` varchar(100) NOT NULL DEFAULT '',
+  `codice` varchar(30) NOT NULL DEFAULT '' COMMENT 'NETWORK_ERROR, OFFLINE, TIMEOUT, BAD_RESPONSE, SERVER_ERROR, PHP_FATAL, ...',
+  `http` smallint NOT NULL DEFAULT '0' COMMENT '0 = nessuna risposta ricevuta',
+  `messaggio` varchar(255) NOT NULL DEFAULT '' COMMENT 'Messaggio mostrato all utente / errore PHP',
+  `tecnico` varchar(255) DEFAULT NULL COMMENT 'Messaggio grezzo del browser (es. Failed to fetch)',
+  `durata_ms` int DEFAULT NULL COMMENT 'Durata della richiesta',
+  `tentativi` tinyint NOT NULL DEFAULT '1',
+  `recuperato` char(1) NOT NULL DEFAULT 'N' COMMENT 'Y = un nuovo tentativo automatico e riuscito',
+  `online` char(1) DEFAULT NULL COMMENT 'navigator.onLine al momento dell errore',
+  `connessione` varchar(12) DEFAULT NULL COMMENT 'Tipo di rete dichiarato dal browser (4g, 3g, ...)',
+  `browser` varchar(150) NOT NULL DEFAULT '',
+  PRIMARY KEY (`id`),
+  KEY `idx_data` (`data_ora`),
+  KEY `idx_codice` (`codice`,`data_ora`),
+  KEY `idx_endpoint` (`endpoint`,`data_ora`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Struttura della tabella `NEW_MERCATO_SESSIONI`
 --
 

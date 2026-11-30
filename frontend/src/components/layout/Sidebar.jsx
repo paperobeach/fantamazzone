@@ -5,7 +5,7 @@ import RicercaGiocatore from '../RicercaGiocatore'
 import {
   Trophy, Calendar, Users,
   Star, Shield, LogOut, UserPlus,
-  ChevronDown, X, Upload, ClipboardList, RefreshCw, ClipboardCheck, SlidersHorizontal, RotateCcw, CalendarDays, Radio, Eraser, ArchiveRestore, Sparkles, PlugZap, Newspaper, FileText, BookOpen, LayoutDashboard, Images, Award, Link2, Activity, Repeat, Shuffle, GitMerge, ListChecks, Landmark
+  ChevronDown, X, Upload, ClipboardList, RefreshCw, ClipboardCheck, SlidersHorizontal, RotateCcw, CalendarDays, Radio, Eraser, ArchiveRestore, Sparkles, PlugZap, Newspaper, FileText, BookOpen, LayoutDashboard, Images, Award, Link2, Activity, Repeat, Shuffle, GitMerge, ListChecks, Landmark, Bug
 } from 'lucide-react'
 
 // Menu principale suddiviso in tre sezioni: Generale, Campionato, Champions.
@@ -92,6 +92,7 @@ const ADMIN_SECTIONS = [
       { to: '/riapertura-giornata',         icon: RotateCcw, label: 'Riapri giornata' },
       { to: '/reset-stagione',              icon: Eraser,    label: 'Reset stagione' },
       { to: '/ripristino-stagione',         icon: ArchiveRestore, label: 'Ripristino stagione' },
+      { to: '/log-errori',                  icon: Bug,       label: 'Log errori' },
     ],
   },
 ]

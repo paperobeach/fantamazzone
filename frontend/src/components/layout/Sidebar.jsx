@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import { NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import RicercaGiocatore from '../RicercaGiocatore'
+import SegnalaProblema from '../SegnalaProblema'
 import {
   Trophy, Calendar, Users,
   Star, Shield, LogOut, UserPlus,
-  ChevronDown, X, Upload, ClipboardList, RefreshCw, ClipboardCheck, SlidersHorizontal, RotateCcw, CalendarDays, Radio, Eraser, ArchiveRestore, Sparkles, PlugZap, Newspaper, FileText, BookOpen, LayoutDashboard, Images, Award, Link2, Activity, Repeat, Shuffle, GitMerge, ListChecks, Landmark, Bug
+  ChevronDown, X, Upload, ClipboardList, RefreshCw, ClipboardCheck, SlidersHorizontal, RotateCcw, CalendarDays, Radio, Eraser, ArchiveRestore, Sparkles, PlugZap, Newspaper, FileText, BookOpen, LayoutDashboard, Images, Award, Link2, Activity, Repeat, Shuffle, GitMerge, ListChecks, Landmark, Bug, MessageSquareWarning
 } from 'lucide-react'
 
 // Menu principale suddiviso in tre sezioni: Generale, Campionato, Champions.
@@ -93,6 +94,7 @@ const ADMIN_SECTIONS = [
       { to: '/reset-stagione',              icon: Eraser,    label: 'Reset stagione' },
       { to: '/ripristino-stagione',         icon: ArchiveRestore, label: 'Ripristino stagione' },
       { to: '/log-errori',                  icon: Bug,       label: 'Log errori' },
+      { to: '/segnalazioni',                icon: MessageSquareWarning, label: 'Segnalazioni' },
     ],
   },
 ]
@@ -238,8 +240,10 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
       </div>
 
       {/* Ricerca rapida giocatore (su mobile è nella barra in alto) */}
-      <div className="hidden lg:block px-3 py-3 border-b border-white/5">
-        <RicercaGiocatore />
+      <div className="hidden lg:flex items-center gap-2 px-3 py-3 border-b border-white/5">
+        <div className="flex-1 min-w-0"><RicercaGiocatore /></div>
+        {/* Segnala un problema (solo utenti collegati); su mobile è nella barra in alto */}
+        <SegnalaProblema variante="sidebar" />
       </div>
 
       {/* Stagione selector */}

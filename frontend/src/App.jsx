@@ -4,6 +4,7 @@ import Sidebar from './components/layout/Sidebar'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Spinner } from './components/ui'
 import RicercaGiocatore from './components/RicercaGiocatore'
+import SegnalaProblema from './components/SegnalaProblema'
 import { Menu, Trophy, Search, X } from 'lucide-react'
 
 // Pages (lazy-loaded)
@@ -37,6 +38,7 @@ const ImportaCalendarioSerieA = lazy(() => import('./pages/ImportaCalendarioSeri
 const ResetStagione = lazy(() => import('./pages/ResetStagione'))
 const RipristinoStagione = lazy(() => import('./pages/RipristinoStagione'))
 const LogErrori = lazy(() => import('./pages/LogErrori'))
+const Segnalazioni = lazy(() => import('./pages/Segnalazioni'))
 const RaccordoGiocatori = lazy(() => import('./pages/RaccordoGiocatori'))
 const AggiornaListaGiocatori = lazy(() => import('./pages/AggiornaListaGiocatori'))
 const AiTest = lazy(() => import('./pages/AiTest'))
@@ -113,13 +115,17 @@ function AppShell() {
             LFM
           </span>
         </div>
-        <button
-          onClick={() => setRicercaOpen(o => !o)}
-          aria-label={ricercaOpen ? 'Chiudi ricerca giocatore' : 'Cerca giocatore'}
-          className="ml-auto p-2 -mr-2 rounded-lg text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors"
-        >
-          {ricercaOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
-        </button>
+        <div className="ml-auto -mr-2 flex items-center">
+          {/* Segnala un problema (solo utenti collegati) */}
+          <SegnalaProblema variante="topbar" />
+          <button
+            onClick={() => setRicercaOpen(o => !o)}
+            aria-label={ricercaOpen ? 'Chiudi ricerca giocatore' : 'Cerca giocatore'}
+            className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors"
+          >
+            {ricercaOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
+          </button>
+        </div>
       </header>
 
       {/* Ricerca rapida giocatore (mobile) */}
@@ -231,6 +237,9 @@ function AppShell() {
                   } />
                   <Route path="/log-errori" element={
                     <AdminRoute><LogErrori /></AdminRoute>
+                  } />
+                  <Route path="/segnalazioni" element={
+                    <AdminRoute><Segnalazioni /></AdminRoute>
                   } />
                   <Route path="*"            element={<Navigate to="/" replace />} />
                 </Routes>

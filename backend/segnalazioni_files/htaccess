@@ -1,0 +1,15 @@
+# Cartella degli allegati delle segnalazioni: mai accessibile dal web.
+# I file si leggono solo tramite admin/segnalazioni.php (azione "allegato"),
+# che verifica le credenziali dell'amministratore.
+Options -Indexes -ExecCGI
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>
+RemoveHandler .php .phtml .php3 .php4 .php5 .php7 .phps
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>

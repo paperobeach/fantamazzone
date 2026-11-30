@@ -3,6 +3,10 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import './index.css'
+import { installaDiagnostica } from './lib/diagnostica'
+
+// Raccolta in memoria degli ultimi errori JS (per "Segnala un problema")
+installaDiagnostica()
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

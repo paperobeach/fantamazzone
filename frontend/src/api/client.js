@@ -4,6 +4,7 @@
 // ============================================================
 
 import { segnalaErrore } from '../lib/segnalaErrori'
+import { registraChiamataApi } from '../lib/diagnostica'
 
 const BASE_URL = import.meta.env.VITE_API_URL ?? '/api'
 
@@ -117,11 +118,13 @@ async function richiesta(url, options, { tentativi = 1, timeoutMs, scrittura = f
           tentativi: i + 1, recuperato: true,
         })
       }
+      registraChiamataApi({ metodo, endpoint, stato: res.status, durata_ms: performance.now() - inizio })
       return res
     } catch (e) {
       if (ctrl.signal.aborted) {                                  // niente retry su timeout
         const t = erroreTimeout(scrittura)
         t.tentativi = i + 1
+        registraChiamataApi({ metodo, endpoint, stato: 0, durata_ms: performance.now() - inizio, esito: 'TIMEOUT' })
         throw t
       }
       ultimo = erroreRete(e, scrittura)
@@ -130,6 +133,7 @@ async function richiesta(url, options, { tentativi = 1, timeoutMs, scrittura = f
     }
   }
   ultimo.tentativi = tentativi
+  registraChiamataApi({ metodo, endpoint, stato: ultimo.status ?? 0, durata_ms: performance.now() - inizio, esito: ultimo.code })
   throw ultimo
 }
 
@@ -875,3 +879,19 @@ export const mercato2Passa = (stagione) => post2(stagione, { azione: 'passa' })
 // azione: 'riepilogo' | 'elenco' | 'elimina'
 export const adminLogErrori = (stagione, { utenza, password, azione = 'riepilogo', ...extra }) =>
   post('admin/log_errori.php', { stagione, utenza, password, azione, ...extra })
+
+// ── Segnalazioni di problemi ─────────────────────────────────
+// Invio dal pulsante "Segnala un problema" (solo utenti collegati).
+// formData: stagione, id_utente, categoria, descrizione, pagina, [contesto],
+//           [screenshot], [allegati[]]  (vedi backend/segnalazioni.php)
+export const inviaSegnalazione = (formData) => postFile('segnalazioni.php', formData)
+
+// Gestione (solo amministratori)
+// POST → Body { stagione, utenza, password, azione, ... }
+//   'elenco'    { stato, categoria, cerca, pagina, per_pagina } → { righe[], totale, per_stato, categorie }
+//   'dettaglio' { id }            → { segnalazione, allegati[] }
+//   'allegato'  { id_allegato }   → { mime, dimensione, data_uri }
+//   'aggiorna'  { id, stato, note_gestore }
+//   'elimina'   { id }
+export const adminSegnalazioni = (stagione, { utenza, password, azione = 'elenco', ...extra }) =>
+  post('admin/segnalazioni.php', { stagione, utenza, password, azione, ...extra })

@@ -567,7 +567,8 @@ try {
             (int) round(-$risultato['ospite']['modificatori']['difesa']), (int) round(-$risultato['casa']['modificatori']['difesa']),
             $risultato['casa']['modificatori']['attacco'],
             $risultato['casa']['numero_centrocampisti'], $risultato['casa']['somma_centrocampisti'], $risultato['casa']['modificatori']['centrocampo'],
-            $fattoreCampoCasa
+            $fattoreCampoCasa,
+            $risultato['casa']['totale_giocatori'], $risultato['ospite']['totale_giocatori']
         );
         salvaRigaRisultato(
             $conn, $stagione, $giornata, $idOspite, $idCasa,
@@ -576,7 +577,8 @@ try {
             (int) round(-$risultato['casa']['modificatori']['difesa']), (int) round(-$risultato['ospite']['modificatori']['difesa']),
             $risultato['ospite']['modificatori']['attacco'],
             $risultato['ospite']['numero_centrocampisti'], $risultato['ospite']['somma_centrocampisti'], $risultato['ospite']['modificatori']['centrocampo'],
-            0
+            0,
+            $risultato['ospite']['totale_giocatori'], $risultato['casa']['totale_giocatori']
         );
 
         $partiteElaborate++;

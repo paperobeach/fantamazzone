@@ -29,7 +29,9 @@ $sql = "SELECT
             segno,
             media_mod_dif,
             media_mod_cc,
-            media_mod_att
+            media_mod_att,
+            media_pura,
+            media_a_pura
         FROM NEW_GENERALE
         WHERE stagione = $stagione
         ORDER BY punti DESC, golf DESC, gols DESC";

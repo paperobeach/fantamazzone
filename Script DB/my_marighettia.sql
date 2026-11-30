@@ -938,7 +938,9 @@ CREATE TABLE `NEW_GENERALE` (
   `segno` char(1) NOT NULL DEFAULT '',
   `media_mod_dif` decimal(3,2) DEFAULT '0.00',
   `media_mod_cc` decimal(3,2) DEFAULT '0.00',
-  `media_mod_att` decimal(3,2) DEFAULT '0.00'
+  `media_mod_att` decimal(3,2) DEFAULT '0.00',
+  `media_pura` decimal(6,2) NOT NULL DEFAULT '0.00',
+  `media_a_pura` decimal(6,2) NOT NULL DEFAULT '0.00'
 ) ENGINE=MyISAM DEFAULT CHARSET=latin1;
 
 -- --------------------------------------------------------
@@ -1431,7 +1433,9 @@ CREATE TABLE `NEW_RISULTATI` (
   `mod_att` decimal(2,1) NOT NULL DEFAULT '0.0',
   `num_cc` int NOT NULL DEFAULT '0',
   `tot_cc` decimal(3,1) NOT NULL DEFAULT '0.0',
-  `mod_cc` decimal(3,1) NOT NULL DEFAULT '0.0'
+  `mod_cc` decimal(3,1) NOT NULL DEFAULT '0.0',
+  `ptotale` decimal(6,2) DEFAULT NULL,
+  `ptotale_a` decimal(6,2) DEFAULT NULL
 ) ENGINE=MyISAM DEFAULT CHARSET=latin1;
 
 -- --------------------------------------------------------

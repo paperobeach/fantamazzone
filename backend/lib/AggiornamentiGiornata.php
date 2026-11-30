@@ -121,7 +121,16 @@ function agg_statistiche($conn, int $stagione, int $giornata): int
 //   segno = segno dell'ultima giornata,
 //   media_mod_dif = media di `modificatore`,
 //   media_mod_cc  = media di `mod_cc`,
-//   media_mod_att = media di `mod_att`.
+//   media_mod_att = media di `mod_att`,
+//   media_pura    = media del punteggio "puro" della squadra (solo giocatori,
+//                   senza modificatori difesa/centrocampo/attacco ne' fattore
+//                   casa) = NEW_RISULTATI.ptotale,
+//   media_a_pura  = idem per le avversarie = NEW_RISULTATI.ptotale_a.
+//   Per le giornate calcolate prima dell'introduzione di ptotale/ptotale_a
+//   (colonne NULL) il valore e' RICAVATO sottraendo da ftotale i modificatori
+//   salvati; il modificatore difesa in NEW_RISULTATI e' intero, quindi in quel
+//   caso il valore puo' essere approssimato. Ricalcolando la giornata il dato
+//   diventa esatto.
 // ------------------------------------------------------------
 function agg_generale($conn, int $stagione, int $giornata): int
 {
@@ -133,7 +142,8 @@ function agg_generale($conn, int $stagione, int $giornata): int
     $sql = "INSERT INTO NEW_GENERALE
               (stagione, id_squadra, squadra, logo, punti, partiteg, vinte, nulle, perse,
                golf, gols, maxp, minp, media, media_a, segno,
-               media_mod_dif, media_mod_cc, media_mod_att)
+               media_mod_dif, media_mod_cc, media_mod_att,
+               media_pura, media_a_pura)
             SELECT
               r.stagione, r.id_squadra, s.nome, s.logo,
               SUM(r.punti), COUNT(*),
@@ -147,9 +157,16 @@ function agg_generale($conn, int $stagione, int $giornata): int
                         ORDER BY r2.giornata DESC LIMIT 1), ''),
               " . $clamp('r.modificatore') . ",
               " . $clamp('r.mod_cc') . ",
-              " . $clamp('r.mod_att') . "
+              " . $clamp('r.mod_att') . ",
+              ROUND(AVG(COALESCE(r.ptotale,
+                    r.ftotale - r.fattore_campo - r.mod_att - r.mod_cc + r.modificatore_a)), 2),
+              ROUND(AVG(COALESCE(r.ptotale_a,
+                    r.ftotale_a - COALESCE(o.fattore_campo, 0) - COALESCE(o.mod_att, 0)
+                                - COALESCE(o.mod_cc, 0) + r.modificatore)), 2)
             FROM NEW_RISULTATI r
             JOIN NEW_SQUADRE s ON s.id = r.id_squadra AND s.stagione = r.stagione
+            LEFT JOIN NEW_RISULTATI o ON o.stagione = r.stagione AND o.giornata = r.giornata
+                                     AND o.id_squadra = r.id_squadra_a
             WHERE r.stagione = $stagione AND r.giornata <= $giornata
             GROUP BY r.stagione, r.id_squadra, s.nome, s.logo";
     agg_esegui($conn, $sql, "Ricostruzione classifica generale");

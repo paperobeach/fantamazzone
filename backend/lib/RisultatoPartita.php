@@ -33,8 +33,17 @@ function salvaRigaRisultato(
     int $numCc,
     float $totCc,
     float $modCc,
-    ?float $fattoreCampo = null
+    ?float $fattoreCampo = null,
+    ?float $ptotale = null,
+    ?float $ptotaleA = null
 ): array {
+    // $ptotale / $ptotaleA: punteggio "puro" della squadra e dell'avversaria
+    // (somma dei punti dei soli giocatori, senza modificatori di difesa,
+    // centrocampo, attacco ne' fattore casa). NULL = dato non disponibile
+    // (inserimento manuale): in tal caso le colonne restano NULL / invariate.
+    $pSql  = $ptotale  === null ? 'NULL' : (string) $ptotale;
+    $paSql = $ptotaleA === null ? 'NULL' : (string) $ptotaleA;
+
     // Calcolo punti e segno (V = vinta, N = pareggiata, P = persa)
     if ($golf > $gols) {
         $punti = 3; $segno = "V"; $fc = 1; // legacy (inserimento manuale)
@@ -60,18 +69,19 @@ function salvaRigaRisultato(
             golf = $golf, gols = $gols,
             modificatore = $modificatore, modificatore_a = $modificatoreA,
             punti = $punti, fattore_campo = $fc, segno = '$segno',
-            mod_att = $modAtt, num_cc = $numCc, tot_cc = $totCc, mod_cc = $modCc
+            mod_att = $modAtt, num_cc = $numCc, tot_cc = $totCc, mod_cc = $modCc,
+            ptotale = $pSql, ptotale_a = $paSql
             WHERE stagione = $stagione AND giornata = $giornata AND id_squadra = $idSquadra");
     } else {
         mysqli_query($conn, "INSERT INTO NEW_RISULTATI
             (giornata, stagione, id_squadra, id_squadra_a,
              ftotale, ftotale_a, golf, gols,
              modificatore, modificatore_a, punti, fattore_campo, segno,
-             mod_att, num_cc, tot_cc, mod_cc)
+             mod_att, num_cc, tot_cc, mod_cc, ptotale, ptotale_a)
             VALUES ($giornata, $stagione, $idSquadra, $idSquadraA,
                     $ftotale, $ftotaleA, $golf, $gols,
                     $modificatore, $modificatoreA, $punti, $fc, '$segno',
-                    $modAtt, $numCc, $totCc, $modCc)");
+                    $modAtt, $numCc, $totCc, $modCc, $pSql, $paSql)");
     }
 
     return ["punti" => $punti, "segno" => $segno, "fattore_campo" => $fc];

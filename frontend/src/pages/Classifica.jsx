@@ -96,7 +96,7 @@ export default function Classifica() {
         </div>
 
         <div className="overflow-x-auto">
-        <table className="fanta-table sticky-2 min-w-[1080px]">
+        <table className="fanta-table sticky-2 min-w-[1240px]">
           <thead>
             <tr>
               <th className="w-10">#</th>
@@ -110,6 +110,8 @@ export default function Classifica() {
               <th className="text-center">GS</th>
               <th className="text-center bg-sky-500/10 !text-sky-300">Media</th>
               <th className="text-center">Media A</th>
+              <th className="text-center" title="Media punteggio squadra senza modificatori (difesa, centrocampo, attacco) e fattore casa">Media pura</th>
+              <th className="text-center" title="Media punteggio avversarie senza modificatori (difesa, centrocampo, attacco) e fattore casa">Media A pura</th>
               <th className="text-center">Max</th>
               <th className="text-center">Min</th>
               <th className="text-center">Mod D</th>
@@ -181,6 +183,12 @@ export default function Classifica() {
                   </td>
                   <td className="px-4 py-3 text-center">
                     <span className="font-mono text-xs text-slate-400">{Number(sq.media_a).toFixed(1)}</span>
+                  </td>
+                  <td className="px-4 py-3 text-center">
+                    <span className="font-mono text-xs text-slate-300">{Number(sq.media_pura).toFixed(2)}</span>
+                  </td>
+                  <td className="px-4 py-3 text-center">
+                    <span className="font-mono text-xs text-slate-400">{Number(sq.media_a_pura).toFixed(2)}</span>
                   </td>
                   <td className="px-4 py-3 text-center">
                     <span className="font-mono text-xs text-slate-400">{Number(sq.maxp).toFixed(1)}</span>

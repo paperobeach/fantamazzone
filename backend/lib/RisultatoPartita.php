@@ -120,7 +120,9 @@ function salvaRigaRisultatoChampions(
     float $totCc,
     float $modCc,
     int $fattoreCampo,
-    array $extra = []
+    array $extra = [],
+    ?float $ptotale = null,
+    ?float $ptotaleA = null
 ): array {
     if ($golf > $gols)       { $punti = 3; $segno = "V"; }
     elseif ($golf === $gols) { $punti = 1; $segno = "N"; }
@@ -128,6 +130,11 @@ function salvaRigaRisultatoChampions(
 
     $f   = fn(float $v) => sprintf("%.2f", $v);
     $gir = mysqli_real_escape_string($conn, mb_substr(trim($girone), 0, 2));
+
+    // Punteggio "puro" (solo giocatori, senza modificatori ne' fattore casa);
+    // NULL = non disponibile.
+    $pSql  = $ptotale  === null ? 'NULL' : $f($ptotale);
+    $paSql = $ptotaleA === null ? 'NULL' : $f($ptotaleA);
 
     // Colonne di supplementari/rigori (tutte a zero per le partite normali)
     $ex = $extra + [
@@ -143,12 +150,12 @@ function salvaRigaRisultatoChampions(
          id_squadra_a, ftotale_a, modificatore, modificatore_a, fattore_campo,
          mod_att, num_cc, tot_cc, mod_cc,
          supp_giocati, supp_ftotale, supp_golf, supp_gols,
-         rig_giocati, rig_golf, rig_gols, passa, dett_extra)
+         rig_giocati, rig_golf, rig_gols, passa, dett_extra, ptotale, ptotale_a)
         VALUES ($stagione, $giornata, $idSquadra, {$f($ftotale)}, $golf, $gols, $punti, '$segno', '$gir',
                 $idSquadraA, {$f($ftotaleA)}, $modificatore, $modificatoreA, $fattoreCampo,
                 {$f($modAtt)}, $numCc, {$f($totCc)}, {$f($modCc)},
                 " . (int) $ex["supp_giocati"] . ", {$f((float) $ex["supp_ftotale"])}, " . (int) $ex["supp_golf"] . ", " . (int) $ex["supp_gols"] . ",
-                " . (int) $ex["rig_giocati"] . ", " . (int) $ex["rig_golf"] . ", " . (int) $ex["rig_gols"] . ", " . (int) $ex["passa"] . ", $dett)");
+                " . (int) $ex["rig_giocati"] . ", " . (int) $ex["rig_golf"] . ", " . (int) $ex["rig_gols"] . ", " . (int) $ex["passa"] . ", $dett, $pSql, $paSql)");
     if (!$ok) throw new Exception("Scrittura NEW_RISULTATI_CHAMP: " . mysqli_error($conn));
 
     return ["punti" => $punti, "segno" => $segno];

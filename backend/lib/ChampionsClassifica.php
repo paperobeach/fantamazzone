@@ -34,7 +34,8 @@ function champions_carica_turni(int $stagione, ?array $override = null): array
     // visibili solo nella pagina LIVE.
     $ris = [];
     foreach (query_all("SELECT giornata, squadra AS id_squadra, ftotale, golf, punti, segno,
-                               ftotale_a, modificatore, mod_cc, mod_att,
+                               ftotale_a, modificatore, modificatore_a, fattore_campo, mod_cc, mod_att,
+                               ptotale,
                                supp_giocati, supp_golf, supp_gols, rig_giocati, rig_golf, rig_gols, passa
                         FROM NEW_RISULTATI_CHAMP WHERE stagione = $stagione") as $r) {
         if (!sg_risultati_pubblici($stagione, (int) $r["giornata"])) continue;
@@ -88,6 +89,17 @@ function champions_carica_turni(int $stagione, ?array $override = null): array
                 "mod_cc"      => $r ? (float) $r["mod_cc"] : null,
                 "mod_att"     => $r ? (float) $r["mod_att"] : null,
                 "segno"       => $r ? (string) $r["segno"] : null,
+                // Punteggio "puro" della squadra (solo giocatori, senza modificatori
+                // difesa/centrocampo/attacco ne' fattore casa): ptotale se salvato,
+                // altrimenti ricavato da ftotale (modificatore difesa intero: puo'
+                // essere approssimato; vale anche per le righe di simulazione LIVE).
+                "puro"        => $r
+                    ? (($r["ptotale"] ?? null) !== null
+                        ? (float) $r["ptotale"]
+                        : (float) $r["ftotale"] - (float) ($r["fattore_campo"] ?? 0)
+                          - (float) $r["mod_att"] - (float) $r["mod_cc"]
+                          + (float) ($r["modificatore_a"] ?? 0))
+                    : null,
                 // Supplementari e rigori (turni che li prevedono): "golf" resta il
                 // risultato dei tempi regolamentari, valido per la classifica dei gironi
                 "supp_golf"   => $r ? (int) $r["supp_golf"] : null,
@@ -176,7 +188,7 @@ function champions_gironi(array $turni, string $fase, int $qualificano): array
                     "giocate" => 0, "vinte" => 0, "nulle" => 0, "perse" => 0,
                     "golf" => 0, "gols" => 0, "punti" => 0, "ftotale" => 0.0,
                     // colonne come la classifica del campionato (NEW_GENERALE)
-                    "_sum_a" => 0.0, "_sum_mod_dif" => 0.0, "_sum_mod_cc" => 0.0, "_sum_mod_att" => 0.0,
+                    "_sum_a" => 0.0, "_sum_p" => 0.0, "_sum_pa" => 0.0, "_sum_mod_dif" => 0.0, "_sum_mod_cc" => 0.0, "_sum_mod_att" => 0.0,
                     "maxp" => null, "minp" => null, "segno" => ""];
         };
         foreach ($g["turni"] as $t) {
@@ -196,6 +208,8 @@ function champions_gironi(array $turni, string $fase, int $qualificano): array
                     $c["punti"] += $sq["punti"];
                     $c["ftotale"] += $sq["ftotale"];
                     $c["_sum_a"] += $sq["ftotale_a"];
+                    $c["_sum_p"]  += $sq["puro"];      // punteggio puro della squadra
+                    $c["_sum_pa"] += $altro["puro"];   // punteggio puro dell'avversaria
                     $c["_sum_mod_dif"] += $sq["modificatore"];
                     $c["_sum_mod_cc"]  += $sq["mod_cc"];
                     $c["_sum_mod_att"] += $sq["mod_att"];
@@ -215,12 +229,14 @@ function champions_gironi(array $turni, string $fase, int $qualificano): array
             $n = max(1, $c["giocate"]);
             $c["media"]         = round($c["ftotale"] / $n, 2);
             $c["media_a"]       = round($c["_sum_a"] / $n, 2);
+            $c["media_pura"]    = round($c["_sum_p"] / $n, 2);
+            $c["media_a_pura"]  = round($c["_sum_pa"] / $n, 2);
             $c["media_mod_dif"] = round($c["_sum_mod_dif"] / $n, 2);
             $c["media_mod_cc"]  = round($c["_sum_mod_cc"] / $n, 2);
             $c["media_mod_att"] = round($c["_sum_mod_att"] / $n, 2);
             $c["maxp"] = $c["maxp"] ?? 0.0;
             $c["minp"] = $c["minp"] ?? 0.0;
-            unset($c["_sum_a"], $c["_sum_mod_dif"], $c["_sum_mod_cc"], $c["_sum_mod_att"]);
+            unset($c["_sum_a"], $c["_sum_p"], $c["_sum_pa"], $c["_sum_mod_dif"], $c["_sum_mod_cc"], $c["_sum_mod_att"]);
         }
         unset($c);
         $cl = array_values($cl);

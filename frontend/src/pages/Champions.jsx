@@ -48,7 +48,7 @@ function ClassificaGirone({ girone, squadre, qualificano }) {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="fanta-table sticky-2 min-w-[1080px]">
+        <table className="fanta-table sticky-2 min-w-[1240px]">
           <thead>
             <tr>
               <th className="w-10">#</th>
@@ -62,6 +62,8 @@ function ClassificaGirone({ girone, squadre, qualificano }) {
               <th className="text-center">GS</th>
               <th className="text-center">Media</th>
               <th className="text-center">Media A</th>
+              <th className="text-center" title="Media punteggio squadra senza modificatori (difesa, centrocampo, attacco) e fattore casa">Media pura</th>
+              <th className="text-center" title="Media punteggio avversarie senza modificatori (difesa, centrocampo, attacco) e fattore casa">Media A pura</th>
               <th className="text-center">Max</th>
               <th className="text-center">Min</th>
               <th className="text-center">Mod D</th>
@@ -107,7 +109,7 @@ function ClassificaGirone({ girone, squadre, qualificano }) {
                   <td className="px-4 py-3 text-center text-slate-300 text-sm">{sq.golf}</td>
                   <td className="px-4 py-3 text-center text-slate-500 text-sm">{sq.gols}</td>
                   {[
-                    [sq.media, 1], [sq.media_a, 1], [sq.maxp, 1], [sq.minp, 1],
+                    [sq.media, 1], [sq.media_a, 1], [sq.media_pura, 2], [sq.media_a_pura, 2], [sq.maxp, 1], [sq.minp, 1],
                     [sq.media_mod_dif, 2], [sq.media_mod_cc, 2], [sq.media_mod_att, 2],
                   ].map(([v, dec], k) => (
                     <td key={k} className="px-4 py-3 text-center">

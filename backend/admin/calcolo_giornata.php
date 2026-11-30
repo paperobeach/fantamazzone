@@ -676,7 +676,8 @@ try {
             $risultato['casa']['modificatori']['attacco'],
             $risultato['casa']['numero_centrocampisti'], $risultato['casa']['somma_centrocampisti'], $risultato['casa']['modificatori']['centrocampo'],
             $fattoreCampoCasa,
-            champions_colonne_extra($extra, $idCasa, $idOspite, $idCasa)
+            champions_colonne_extra($extra, $idCasa, $idOspite, $idCasa),
+            $risultato['casa']['totale_giocatori'], $risultato['ospite']['totale_giocatori']
         );
         salvaRigaRisultatoChampions(
             $conn, $stagione, $giornata, $girone, $idOspite, $idCasa,
@@ -686,7 +687,8 @@ try {
             $risultato['ospite']['modificatori']['attacco'],
             $risultato['ospite']['numero_centrocampisti'], $risultato['ospite']['somma_centrocampisti'], $risultato['ospite']['modificatori']['centrocampo'],
             0,
-            champions_colonne_extra($extra, $idCasa, $idOspite, $idOspite)
+            champions_colonne_extra($extra, $idCasa, $idOspite, $idOspite),
+            $risultato['ospite']['totale_giocatori'], $risultato['casa']['totale_giocatori']
         );
 
         $championsElaborate++;

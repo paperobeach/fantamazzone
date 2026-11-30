@@ -146,15 +146,16 @@ function cl_campionato_live(int $stagione, int $giornata): array
  */
 function cl_champions_righe_live(int $stagione, int $giornata): array
 {
-    $cols = "ftotale, golf, punti, segno, ftotale_a, modificatore, mod_cc, mod_att,
+    $cols = "ftotale, golf, punti, segno, ftotale_a, modificatore, modificatore_a, fattore_campo, mod_cc, mod_att,
              supp_giocati, supp_golf, supp_gols, rig_giocati, rig_golf, rig_gols, passa";
     $out = [];
-    foreach (query_all("SELECT giornata, id_squadra, $cols
+    // La simulazione non salva il punteggio puro (ptotale): NULL = ricavato da ftotale
+    foreach (query_all("SELECT giornata, id_squadra, $cols, NULL AS ptotale
                         FROM NEW_SIMULAZIONE_RISULTATI_CHAMP
                         WHERE stagione = $stagione AND giornata = $giornata") as $r) {
         $out[$giornata][(int) $r["id_squadra"]] = $r + ["fonte" => "simulazione"];
     }
-    foreach (query_all("SELECT giornata, squadra AS id_squadra, $cols
+    foreach (query_all("SELECT giornata, squadra AS id_squadra, $cols, ptotale
                         FROM NEW_RISULTATI_CHAMP
                         WHERE stagione = $stagione AND giornata = $giornata") as $r) {
         $out[$giornata][(int) $r["id_squadra"]] = $r + ["fonte" => "reale"];

@@ -1471,7 +1471,9 @@ CREATE TABLE `NEW_RISULTATI_CHAMP` (
   `rig_golf` int NOT NULL DEFAULT '0' COMMENT 'Rigori realizzati',
   `rig_gols` int NOT NULL DEFAULT '0' COMMENT 'Rigori realizzati dall''avversaria',
   `passa` tinyint NOT NULL DEFAULT '0' COMMENT '1 = la squadra vince la sfida (solo turni con supplementari/rigori)',
-  `dett_extra` text COMMENT 'JSON con il dettaglio di supplementari e rigori'
+  `dett_extra` text COMMENT 'JSON con il dettaglio di supplementari e rigori',
+  `ptotale` decimal(6,2) DEFAULT NULL,
+  `ptotale_a` decimal(6,2) DEFAULT NULL
 ) ENGINE=MyISAM DEFAULT CHARSET=latin1;
 
 -- --------------------------------------------------------

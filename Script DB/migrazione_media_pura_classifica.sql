@@ -8,6 +8,10 @@
 --       difesa, centrocampo, attacco e SENZA fattore casa.
 --       NULL = dato non disponibile (giornata calcolata prima di questa
 --       migrazione o risultato inserito a mano).
+--   NEW_RISULTATI_CHAMP.ptotale / ptotale_a
+--       idem per le partite di Champions (la classifica dei gironi e'
+--       calcolata al volo da NEW_RISULTATI_CHAMP: nessuna tabella
+--       riepilogativa da aggiungere).
 --   NEW_GENERALE.media_pura / media_a_pura
 --       media stagionale dei due valori precedenti, mostrata nelle
 --       colonne "Media pura" e "Media A pura" della Classifica generale.
@@ -18,6 +22,10 @@
 
 ALTER TABLE `NEW_RISULTATI`
   ADD COLUMN `ptotale`   decimal(6,2) DEFAULT NULL AFTER `mod_cc`,
+  ADD COLUMN `ptotale_a` decimal(6,2) DEFAULT NULL AFTER `ptotale`;
+
+ALTER TABLE `NEW_RISULTATI_CHAMP`
+  ADD COLUMN `ptotale`   decimal(6,2) DEFAULT NULL AFTER `dett_extra`,
   ADD COLUMN `ptotale_a` decimal(6,2) DEFAULT NULL AFTER `ptotale`;
 
 ALTER TABLE `NEW_GENERALE`

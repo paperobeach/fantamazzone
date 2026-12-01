@@ -36,7 +36,7 @@ function PannelloOperazione({ stagione, idSquadra, mercato, onDone }) {
   const { data: rosa } = useFetch(() => getMercatoRosa(stagione, idSquadra), [stagione, idSquadra])
 
   const prezzo = acq ? mercato.prezzi[acq.ruolo] : 0
-  const candidati = acq ? (rosa ?? []).filter(g => g.ruolo === acq.ruolo) : []
+  const candidati = acq ? (rosa ?? []).filter(g => Number(g.ruolo) === Number(acq.ruolo)) : []
   const saldo = acq && ced ? prezzo - ced.crediti : null
 
   // Budget vincolante: dopo l'operazione i crediti della rosa non possono superare il budget

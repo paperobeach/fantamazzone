@@ -82,7 +82,13 @@ switch ($modo) {
         $fuoriLista = lg_fuori_lista($stagione);
         $rosa = query_all("SELECT id, descrizione, ruolo, nazione, crediti FROM NEW_GIOCATORI
                            WHERE stagione = $stagione AND squadra = $id ORDER BY ruolo, descrizione");
-        foreach ($rosa as &$g) $g["ceduto"] = isset($fuoriLista[(int) $g["id"]]);
+        foreach ($rosa as &$g) {
+            // tipi espliciti: il frontend confronta ruolo con === (numero), non con stringa
+            $g["id"]      = (int) $g["id"];
+            $g["ruolo"]   = (int) $g["ruolo"];
+            $g["crediti"] = (int) $g["crediti"];
+            $g["ceduto"]  = isset($fuoriLista[$g["id"]]);
+        }
         unset($g);
         api_success($rosa);
     case "storico":

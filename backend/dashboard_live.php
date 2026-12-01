@@ -273,11 +273,13 @@ function dl_giocatore(array $r, array $ctx, array $perSquadra, int $ora): array
  * competizioni. $formazioni: competizione => righe di formazione.
  * @return array{0:array,1:array} [titolari id => giocatore, panchina ruolo => [id => giocatore]]
  */
-function dl_carica_squadra(array $formazioni, array $ctx, array $perSquadra, int $ora): array
+function dl_carica_squadra(array $formazioni, array $ctx, array $perSquadra, int $ora, ?array $cfg = null): array
 {
     $titolari = [];
     $bench    = [];
     foreach ($formazioni as $comp => $righe) {
+        // Panchinari che non possono più entrare in questa formazione (reparto già coperto da voti ufficiali)
+        $bloccati = $cfg !== null ? sim_panchinari_bloccati($ctx, $righe, $cfg) : [];
         foreach ($righe as $r) {
             $id = $r["id_giocatore"];
             if ($r["maglia"] >= 1 && $r["maglia"] <= 11) {
@@ -285,9 +287,17 @@ function dl_carica_squadra(array $formazioni, array $ctx, array $perSquadra, int
                 $titolari[$id]["competizioni"][] = $comp;
             } elseif ($r["maglia"] > 11) {
                 $ruolo = $r["ruolo"];
-                if (!isset($bench[$ruolo][$id])) $bench[$ruolo][$id] = dl_giocatore($r, $ctx, $perSquadra, $ora) + ["competizioni" => []];
+                if (!isset($bench[$ruolo][$id])) $bench[$ruolo][$id] = dl_giocatore($r, $ctx, $perSquadra, $ora) + ["competizioni" => [], "_bloccato_in_tutte" => true];
                 $bench[$ruolo][$id]["competizioni"][] = $comp;
+                if (!isset($bloccati[$id])) $bench[$ruolo][$id]["_bloccato_in_tutte"] = false;
             }
+        }
+    }
+    // Non editabile se è solo panchinaro e in nessuna formazione può entrare (titolare in una: editabile)
+    foreach ($bench as $ruolo => $lista) {
+        foreach ($lista as $id => $g) {
+            if (!empty($g["_bloccato_in_tutte"]) && !isset($titolari[$id])) $bench[$ruolo][$id]["modificabile"] = false;
+            unset($bench[$ruolo][$id]["_bloccato_in_tutte"]);
         }
     }
     return [$titolari, $bench];
@@ -421,7 +431,7 @@ $ctxUff = $ctx;
 $ctxUff["edit"] = [];
 
 // La squadra
-[$titolari, $bench] = dl_carica_squadra($formazioni, $ctx, $perSquadra, $ora);
+[$titolari, $bench] = dl_carica_squadra($formazioni, $ctx, $perSquadra, $ora, $cfg);
 $mia = dl_analizza_squadra($titolari, $bench,
     dl_subentranti($tabMie, $idSquadra, $ctxUff, $stagione, $giornata, $cfg),
     dl_subentranti($tabMie, $idSquadra, $ctx, $stagione, $giornata, $cfg));
@@ -431,7 +441,7 @@ $outAvversari = [];
 $perPartitaAvv = [];   // n_partita => id squadra avversaria => giocatori
 $perPartitaAvvConcluse = [];   // idem, per le partite già concluse
 foreach ($avversari as $idAvv => $a) {
-    [$tAvv, $bAvv] = dl_carica_squadra($a["righe"], $ctx, $perSquadra, $ora);
+    [$tAvv, $bAvv] = dl_carica_squadra($a["righe"], $ctx, $perSquadra, $ora, $cfg);
     $an = dl_analizza_squadra($tAvv, $bAvv,
         dl_subentranti($a["tab"], $idAvv, $ctxUff, $stagione, $giornata, $cfg),
         dl_subentranti($a["tab"], $idAvv, $ctx, $stagione, $giornata, $cfg));

@@ -11,7 +11,8 @@
 //      Giocatori in formazione (titolari + panchina) della squadra per
 //      la giornata in corso, con il dato usato dalla simulazione e il
 //      flag "modificabile" (squadra di Serie A non ancora scesa in
-//      campo e nessun voto reale). "stato_dato": reale | fantacalcio (voto
+//      campo, nessun voto reale e, per i panchinari, possibilità effettiva
+//      di entrare: se tutto il reparto ha già il voto ufficiale no). "stato_dato": reale | fantacalcio (voto
 //      parziale dello sheet Fantacalcio) | manuale | api |
 //      api_parziale (partita di Serie A in corso) | senza_voto | provvisorio.
 //      Con competizione=CHAMP la formazione
@@ -33,8 +34,8 @@
 //      provvisorio) e ricalcola/salva la SOLA partita del giocatore
 //      (campionato e, se la sua squadra gioca la Champions, anche
 //      quella di Champions: l'editing vale per entrambe).
-//      Rifiutato se il giocatore ha già un voto reale o la sua squadra
-//      di Serie A ha già giocato.
+//      Rifiutato se il giocatore ha già un voto reale, la sua squadra
+//      di Serie A ha già giocato o è un panchinaro che non può entrare.
 //
 // POST { stagione, azione: "elimina_edit", id_giocatore }
 //      Rimuove l'editing manuale di un giocatore (si torna al dato API,
@@ -96,10 +97,13 @@ if ($metodo === "GET") {
                         ORDER BY f.MAGLIA");
 
     $ctx = sim_contesto($stagione, $giornata);
+    // Panchinari che non possono più entrare (reparto già coperto da voti ufficiali): non editabili
+    $bloccatiPanchina = sim_panchinari_bloccati($ctx, $righe, sim_config_sostituzioni($conn, $stagione));
     $out = [];
     foreach ($righe as $r) {
         $id = (int) $r["id_giocatore"];
         [$modificabile, $motivo] = sim_giocatore_modificabile($ctx, $id);
+        if ($modificabile && isset($bloccatiPanchina[$id])) { $modificabile = false; $motivo = $bloccatiPanchina[$id]; }
 
         // Dato usato dalla simulazione (stessa logica del calcolo)
         $reale = $ctx["voti"][$id] ?? null;
@@ -200,6 +204,8 @@ try {
         $ctx = sim_contesto($stagione, $giornata);
         [$modificabile, $motivo] = sim_giocatore_modificabile($ctx, $idG);
         if (!$modificabile) { $rilascia(); api_error($motivo, 409); }
+        $motivoPanchina = sim_giocatore_bloccato_panchina($ctx, $stagione, $giornata, $idG, sim_config_sostituzioni($conn, $stagione));
+        if ($motivoPanchina !== null) { $rilascia(); api_error($motivoPanchina, 409); }
 
         $voto = isset($input["voto"]) && is_numeric($input["voto"]) ? round((float) $input["voto"], 1) : null;
         if ($voto === null || $voto < 0 || $voto > 10) { $rilascia(); api_error("Voto non valido (0-10)", 400); }

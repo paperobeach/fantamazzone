@@ -386,6 +386,155 @@ function sim_giocatore_modificabile(array $ctx, int $idGiocatore): array
 }
 
 // ------------------------------------------------------------
+// Panchinari che NON possono più entrare
+//
+// Un panchinaro entra solo al posto di un titolare dello STESSO reparto
+// che resta senza voto (vedi sim_carica_formazione). Se ogni titolare del
+// reparto ha già il voto ufficiale (Italia o Fantacalcio, non SV) nessuno
+// può più essere sostituito e i panchinari di quel reparto non potranno
+// entrare: l'editing manuale non avrebbe alcun effetto, quindi è negato.
+// Stesso discorso se i panchinari che lo precedono (ordine di maglia) con
+// voto ufficiale assorbono già tutti i posti liberi, o se i limiti di
+// sostituzione sono esauriti.
+// ------------------------------------------------------------
+
+// Parametri di sostituzione/riserva d'ufficio della stagione (stessi della simulazione)
+function sim_config_sostituzioni($conn, int $stagione): array
+{
+    $config = caricaConfigurazioneCalcolo($conn, $stagione);
+    return [
+        'max_movimento' => (int) ($config['parametri']['SOSTITUZIONI_MAX_MOVIMENTO'] ?? 5),
+        'max_portiere'  => (int) ($config['parametri']['SOSTITUZIONI_MAX_PORTIERE'] ?? 1),
+        'ufficio' => [
+            'max'            => max(0, (int) sim_parametro_numerico($config, 'RISERVE_UFFICIO_MAX', 1)),
+            'voto_portiere'  => sim_parametro_numerico($config, 'VOTO_UFFICIO_PORTIERE', 3),
+            'voto_movimento' => sim_parametro_numerico($config, 'VOTO_UFFICIO_MOVIMENTO', 4),
+            'voto_ammonito'  => sim_parametro_numerico($config, 'VOTO_UFFICIO_AMMONITO', 5),
+        ],
+    ];
+}
+
+// Il dato del giocatore è ufficiale (voto Italia/Fantacalcio, o squadra di Serie A già scesa in campo)?
+// Un dato ufficiale non cambia più: né l'editing né l'API possono modificarlo.
+function sim_dato_ufficiale(array $ctx, int $idGiocatore): bool
+{
+    return isset($ctx['voti'][$idGiocatore])
+        || isset($ctx['fanta'][$idGiocatore])
+        || sim_squadra_ha_giocato($ctx, $idGiocatore) === true;
+}
+
+// Riga voto fittizia per lo scenario "migliore per l'ingresso": con voto o senza voto
+function sim_riga_scenario(bool $senzaVoto): array
+{
+    return ['voto' => $senzaVoto ? null : SIM_VOTO_PROVVISORIO, 'sv' => $senzaVoto ? 'Y' : 'N',
+            'gf' => 0, 'gs' => 0, 'rp' => 0, 'rs' => 0, 'rf' => 0, 'au' => 0, 'amm' => 0, 'esp' => 0, 'ass' => 0];
+}
+
+/**
+ * Panchinari senza dato ufficiale che non hanno alcuna possibilità di entrare.
+ * Per ogni panchinaro si simula lo scenario più favorevole al suo ingresso: i titolari
+ * del suo reparto ancora "aperti" restano senza voto, quelli degli altri reparti hanno
+ * voto, i panchinari che lo precedono nel reparto e non hanno dato ufficiale sono senza
+ * voto; titolari e panchinari con dato ufficiale restano com'è. Se neppure così entra
+ * (stessa logica e stessi limiti di sim_carica_formazione) non può entrare.
+ *
+ * @param array $righe formazione della squadra: id_giocatore, maglia, ruolo, descrizione
+ * @return array id panchinaro => motivo del blocco
+ */
+function sim_panchinari_bloccati(array $ctx, array $righe, array $cfg): array
+{
+    $tutti = [];
+    foreach ($righe as $r) {
+        $tutti[] = [
+            'id_giocatore' => (int) $r['id_giocatore'],
+            'maglia'       => (int) $r['maglia'],
+            'ruolo'        => (int) $r['ruolo'],
+            'descrizione'  => (string) ($r['descrizione'] ?? $r['giocatore'] ?? ''),
+        ];
+    }
+    $titolari = array_values(array_filter($tutti, fn($r) => $r['maglia'] >= 1 && $r['maglia'] <= 11));
+    $panchina = array_values(array_filter($tutti, fn($r) => $r['maglia'] > 11));
+    if (!$titolari || !$panchina) return [];
+
+    $bloccati = [];
+    foreach ($panchina as $i => $b) {
+        $id    = $b['id_giocatore'];
+        $ruolo = $b['ruolo'];
+        if ($ruolo < 1 || $ruolo > 4) continue;
+        if (sim_dato_ufficiale($ctx, $id)) continue;   // già non modificabile per il suo dato ufficiale
+
+        // C'è almeno un titolare del reparto che può ancora restare senza voto?
+        $titolariAperti = 0;
+        $w0 = [];
+        foreach ($titolari as $t) {
+            if ($t['ruolo'] !== $ruolo) continue;
+            if (!sim_dato_ufficiale($ctx, $t['id_giocatore'])
+                || sim_stat_giocatore($ctx, $t['id_giocatore'], $w0, $t['descrizione'])['sv']) {
+                $titolariAperti++;
+            }
+        }
+
+        // Scenario più favorevole all'ingresso di questo panchinaro
+        $scen = $ctx;
+        foreach ($titolari as $t) {
+            if (sim_dato_ufficiale($ctx, $t['id_giocatore'])) continue;
+            $scen['voti'][$t['id_giocatore']] = sim_riga_scenario($t['ruolo'] === $ruolo);
+        }
+        foreach ($panchina as $j => $p) {
+            if ($p['ruolo'] !== $ruolo || sim_dato_ufficiale($ctx, $p['id_giocatore'])) continue;
+            if ($j < $i)       $scen['voti'][$p['id_giocatore']] = sim_riga_scenario(true);    // lo precede: non gli toglie il posto
+            elseif ($j === $i) $scen['voti'][$p['id_giocatore']] = sim_riga_scenario(false);   // lui: ha un voto, quindi può entrare
+        }
+
+        try {
+            $w = []; $ng = [];
+            $f = sim_carica_formazione($scen, 0, 0, 0, $w, $ng, $cfg['max_movimento'], $cfg['max_portiere'],
+                                       $cfg['ufficio'], 'NEW_FORMAZIONI', $tutti);
+        } catch (Throwable $e) {
+            continue;   // formazione non valutabile: nessun blocco
+        }
+        if (in_array($id, array_map('intval', $f['sostituti_entrati']), true)) continue;
+
+        $bloccati[$id] = $titolariAperti === 0
+            ? "Tutti i titolari del suo reparto hanno già il voto ufficiale: il giocatore non può più entrare"
+            : "Il giocatore non può entrare: i posti liberi del suo reparto sono già coperti da panchinari con voto ufficiale o i limiti di sostituzione sono esauriti";
+    }
+    return $bloccati;
+}
+
+/**
+ * Motivo per cui un giocatore NON è editabile perché panchinaro che non può entrare, oppure null.
+ * L'editing è unico per giocatore e vale per tutte le competizioni: si nega solo se in OGNI
+ * formazione della giornata in cui compare (campionato, Champions, All Star Game) è un
+ * panchinaro che non può entrare; se è titolare in almeno una, resta editabile.
+ */
+function sim_giocatore_bloccato_panchina(array $ctx, int $stagione, int $giornata, int $idGiocatore, array $cfg): ?string
+{
+    $tabelle = ['NEW_FORMAZIONI'];
+    if (formazione_champions_separata_attiva($stagione)) $tabelle[] = FORMAZIONE_TAB_CHAMPIONS;
+    $tabelle[] = ASG_TAB_FORMAZIONI;
+
+    $motivo = null;
+    foreach ($tabelle as $tab) {
+        if (!sim_tabella_esiste($tab)) continue;
+        $f = query_one("SELECT ID_SQUADRA AS sq, MAGLIA AS maglia FROM $tab
+                        WHERE STAGIONE = $stagione AND GIORNATA = $giornata AND ID_GIOCATORE = $idGiocatore");
+        if ($f === null) continue;
+        if ((int) $f['maglia'] <= 11) return null;   // titolare in questa formazione: editabile
+        $sq = (int) $f['sq'];
+        $righe = query_all("SELECT f.ID_GIOCATORE AS id_giocatore, f.MAGLIA AS maglia, g.ruolo, g.descrizione
+                            FROM $tab f
+                            JOIN NEW_GIOCATORI g ON g.id = f.ID_GIOCATORE AND g.stagione = f.STAGIONE
+                            WHERE f.STAGIONE = $stagione AND f.ID_SQUADRA = $sq AND f.GIORNATA = $giornata
+                            ORDER BY f.MAGLIA");
+        $bloccati = sim_panchinari_bloccati($ctx, $righe, $cfg);
+        if (!isset($bloccati[$idGiocatore])) return null;   // può entrare in questa formazione
+        $motivo = $bloccati[$idGiocatore];
+    }
+    return $motivo;
+}
+
+// ------------------------------------------------------------
 // Helper di calcolo (stessa logica di calcolo_giornata.php)
 // ------------------------------------------------------------
 function sim_parametro_numerico(array $config, string $codice, float $default): float
@@ -538,9 +687,12 @@ function sim_stat_giocatore(array $ctx, int $idGiocatore, array &$warning, strin
 // della simulazione.
 // ------------------------------------------------------------
 function sim_carica_formazione(array $ctx, int $stagione, int $giornata, int $idSquadra, array &$warning, array &$nonGiocanti,
-                               int $maxSostMovimento, int $maxSostPortiere, array $configUfficio, string $tabFormazioni = "NEW_FORMAZIONI"): array
+                               int $maxSostMovimento, int $maxSostPortiere, array $configUfficio, string $tabFormazioni = "NEW_FORMAZIONI",
+                               ?array $righe = null): array
 {
-    $tutti = query_all("SELECT f.ID_GIOCATORE AS id_giocatore, f.MAGLIA AS maglia, g.ruolo, g.descrizione
+    // $righe: formazione già caricata (id_giocatore, maglia, ruolo, descrizione), usata dalle verifiche
+    // "chi può entrare" per non rileggere il DB; se assente si legge da $tabFormazioni
+    $tutti = $righe ?? query_all("SELECT f.ID_GIOCATORE AS id_giocatore, f.MAGLIA AS maglia, g.ruolo, g.descrizione
                         FROM $tabFormazioni f
                         JOIN NEW_GIOCATORI g ON g.id = f.ID_GIOCATORE AND g.stagione = f.STAGIONE
                         WHERE f.STAGIONE = $stagione AND f.ID_SQUADRA = $idSquadra AND f.GIORNATA = $giornata

@@ -5,17 +5,19 @@ import { IncontroSerieA } from '../PitchField'
 import { useApp } from '../../context/AppContext'
 import { Section, Vuoto, BadgeVista, fmt } from './shared'
 
-// Stato di forma: i primi N giocatori (5 o 10) di una rosa con la fantamedia (media fantavoto) più alta,
-// secondo il filtro giocatori (solo schierati / intera rosa) e le sole presenze con voto.
+// Giocatori più in forma: i primi N giocatori (5 o 10) di una rosa con la fantamedia (media fantavoto) più alta,
+// secondo il filtro giocatori (solo schierati / intera rosa) e le sole presenze con voto,
+// calcolate sulle ultime N_GIORNATE_FORMA giornate giocate dalla squadra (campo `forma` / `forma_rosa` dell'API).
 export const OPZIONI_N_FORMA = [5, 10]
 export const N_FORMA_DEFAULT = 5
+export const N_GIORNATE_FORMA = 5
 
 export function calcolaForma(rosa, vista, n = N_FORMA_DEFAULT) {
-  const usaRosa = vista === 'ROSA' && rosa.length > 0 && rosa.every(g => g.tutta_rosa)
+  const usaRosa = vista === 'ROSA' && rosa.length > 0 && rosa.every(g => g.forma_rosa)
   const lista = rosa
     .map(g => {
-      const dati = usaRosa ? g.tutta_rosa : g
-      return { ...g, fantamedia: dati.media_fantavoto, pres: dati.presenze }
+      const dati = (usaRosa ? g.forma_rosa : g.forma) ?? {}
+      return { ...g, fantamedia: dati.media_fantavoto, pres: dati.presenze ?? 0 }
     })
     .filter(g => g.fantamedia !== null && g.fantamedia !== undefined && g.pres > 0)
     .sort((a, b) => b.fantamedia - a.fantamedia || b.pres - a.pres)
@@ -39,7 +41,7 @@ export function SelettoreN({ n, onChange }) {
 }
 
 /**
- * Sezione "Stato di forma" di una rosa (propria o dell'avversario).
+ * Widget "Giocatori più in forma" di una rosa (propria o dell'avversario).
  * `classifiche`: un elemento per vista attiva ({ lista, usaRosa }), calcolato con calcolaForma.
  */
 export default function StatoForma({ classifiche, n, onN, soggetto, champ, duale, rosaNonDisponibile = null }) {
@@ -48,14 +50,14 @@ export default function StatoForma({ classifiche, n, onN, soggetto, champ, duale
     <div className="space-y-6">
       <div className={duale ? 'grid grid-cols-1 xl:grid-cols-2 gap-6 items-start' : ''}>
         {classifiche.map(c => (
-          <Section key={c.usaRosa ? 'ROSA' : 'SCHIERATI'} title="Stato di forma" icon={Flame}
+          <Section key={c.usaRosa ? 'ROSA' : 'SCHIERATI'} title="Giocatori più in forma" icon={Flame}
                    right={
                      <span className="inline-flex items-center gap-2 flex-wrap justify-end">
                        <SelettoreN n={n} onChange={onN} />
                        <BadgeVista vista={c.usaRosa ? 'ROSA' : 'SCHIERATI'} />
                      </span>
                    }>
-            {c.lista.length === 0 ? <Vuoto>Nessun giocatore {soggetto.di} ha ancora preso voto.</Vuoto> : (
+            {c.lista.length === 0 ? <Vuoto>Nessun giocatore {soggetto.di} ha preso voto nelle ultime {N_GIORNATE_FORMA} giornate.</Vuoto> : (
               c.lista.map((g, i) => (
                 <div key={g.id_giocatore} className="flex items-center gap-3 px-4 py-2.5 border-b border-white/[0.03] last:border-0">
                   <span className="w-5 text-xs font-mono text-red-400 font-bold">{i + 1}</span>
@@ -71,7 +73,7 @@ export default function StatoForma({ classifiche, n, onN, soggetto, champ, duale
             )}
             <p className="px-4 py-2 text-[11px] text-slate-600">
               I primi {n} giocatori {soggetto.di} con la fantamedia (media fantavoto) più alta
-              {champ ? ' in Champions' : ' in campionato'}
+              nelle ultime {N_GIORNATE_FORMA} giornate giocate{champ ? ' in Champions' : ' in campionato'}
               {soggetto.evidenzia ? '; sono evidenziati anche negli incontri qui sotto.' : '.'}
               {rosaNonDisponibile && !c.usaRosa ? ` ${rosaNonDisponibile}` : ''}
             </p>

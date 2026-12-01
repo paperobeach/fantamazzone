@@ -17,6 +17,11 @@
 //                  subito
 //   matrice        risultati contro ogni altra squadra
 //   punteggi       distribuzione dei risultati per punteggio finale
+//   voti           widget "Voti": voto puro (base, senza bonus/malus) dei
+//                  giocatori della squadra e degli avversari affrontati,
+//                  per entrambi i filtri giocatori: {schierati, rosa,
+//                  rosa_non_disponibile}; la UI sceglie in base alla rotellina
+//                  (vedi dst_voti)
 //
 // Regole: i risultati sono pubblici solo a giornata chiusa (o stagioni
 // storiche). In Champions i gol sono quelli dei 90' (supplementari e
@@ -26,6 +31,7 @@ require_once __DIR__ . "/connect.php";
 require_once __DIR__ . "/lib/StatoGiornata.php";
 require_once __DIR__ . "/lib/ChampionsCalendario.php";
 require_once __DIR__ . "/lib/DashboardSquadra.php";
+require_once __DIR__ . "/lib/StatisticheRosa.php";
 
 $stagione  = param_int("stagione");
 $idSquadra = param_int("id_squadra");
@@ -138,6 +144,123 @@ foreach ($partite as $p) {
 $punteggi = array_values($punteggi);
 usort($punteggi, fn($a, $b) => [$b["n"], $b["golf"] - $b["gols"]] <=> [$a["n"], $a["golf"] - $a["gols"]]);
 
+// ── Voti (voto puro, senza bonus/malus) ──────────────────────
+
+/** Soglia di sufficienza del voto puro: >= soglia sufficiente, < soglia insufficiente. */
+const DST_SOGLIA_SUFFICIENZA = 6.0;
+
+/**
+ * Distribuzione dei voti per fasce di ampiezza 1: [da, da+1), a partire dal
+ * numero intero che contiene il voto minimo. Include le fasce vuote
+ * intermedie, così il grafico non ha "buchi".
+ */
+function dst_fasce_voti(array $voti): array
+{
+    if (!$voti) return [];
+    $da  = (int) floor(min($voti));
+    $max = max($voti);
+    $out = [];
+    for ($a = $da; $a <= $max + 1e-9; $a++) {
+        $n = 0;
+        foreach ($voti as $v) if ($v >= $a - 1e-9 && $v < $a + 1 - 1e-9) $n++;
+        $out[] = ["da" => $a, "a" => $a + 1, "n" => $n];
+    }
+    return $out;
+}
+
+/**
+ * Statistiche dai voti puri (voto base, senza bonus/malus) dei giocatori della
+ * squadra ($miei) e degli avversari ($avversari): liste di float, un voto per
+ * giocatore per partita. Medie su tutti i voti; percentuali e fasce riguardano
+ * i giocatori della squadra. Null se non c'è alcun voto.
+ */
+function dst_voti_stat(array $miei, array $avversari): ?array
+{
+    $n = count($miei);
+    $nAvv = count($avversari);
+    if ($n === 0 && $nAvv === 0) return null;
+
+    $suff = count(array_filter($miei, fn($v) => $v >= DST_SOGLIA_SUFFICIENZA - 1e-9));
+    $insu = $n - $suff;
+    return [
+        "soglia"       => DST_SOGLIA_SUFFICIENZA,
+        "giocatori"    => ["n" => $n,    "media" => $n    ? round(array_sum($miei) / $n, 2) : null],
+        "avversari"    => ["n" => $nAvv, "media" => $nAvv ? round(array_sum($avversari) / $nAvv, 2) : null],
+        "sufficienti"   => ["n" => $suff, "perc" => $n ? round($suff / $n * 100, 1) : null],
+        "insufficienti" => ["n" => $insu, "perc" => $n ? round($insu / $n * 100, 1) : null],
+        "fasce"        => dst_fasce_voti($miei),
+    ];
+}
+
+/**
+ * Widget "Voti" della sezione Risultati, per i due filtri giocatori.
+ *
+ * Voto = voto base del giocatore senza bonus/malus. Sono considerate le sole
+ * partite giocate e pubbliche della competizione:
+ *   - giocatori: quelli della squadra, in tutte le sue partite;
+ *   - avversari: quelli di ciascun avversario, nella partita contro la squadra.
+ * Filtro giocatori:
+ *   schierati  chi ha concorso al punteggio (NEW_VOTI[_CHAMP].giocata = 1);
+ *   rosa       tutti i giocatori in rosa con un voto reale, schierati o no
+ *              (lib/StatisticheRosa.php), come la vista ROSA delle altre statistiche.
+ * Le riserve d'ufficio (fittizie) sono escluse in entrambe le viste.
+ *
+ * Ritorna {schierati, rosa, rosa_non_disponibile}: rosa è null (con il
+ * messaggio in rosa_non_disponibile) se la vista non è calcolabile.
+ */
+function dst_voti(int $stagione, int $idSquadra, bool $champ, array $partite): array
+{
+    $vuoto = ["schierati" => null, "rosa" => null, "rosa_non_disponibile" => null];
+    if (!$partite) return $vuoto;
+
+    $tab = $champ ? "NEW_VOTI_CHAMP" : "NEW_VOTI";
+    $giornate = array_values(array_unique(array_map(fn($p) => (int) $p["giornata"], $partite)));
+    $listaG = implode(",", $giornate);
+
+    // Giornate in cui si è affrontato ciascun avversario: id_avv => [giornate]
+    $giornatePerAvv = [];
+    foreach ($partite as $p) {
+        if (empty($p["id_avv"])) continue;
+        $giornatePerAvv[(int) $p["id_avv"]][(int) $p["giornata"]] = true;
+    }
+
+    // ── Vista schierati ──
+    $miei = [];
+    foreach (query_all("SELECT voto FROM $tab
+                        WHERE stagione = $stagione AND id_squadra = $idSquadra AND giocata = 1
+                          AND id_giocatore > 0 AND giornata IN ($listaG)") as $r) {
+        $miei[] = (float) $r["voto"];
+    }
+    $avversari = [];
+    if ($giornatePerAvv) {
+        $listaA = implode(",", array_keys($giornatePerAvv));
+        foreach (query_all("SELECT id_squadra, giornata, voto FROM $tab
+                            WHERE stagione = $stagione AND giocata = 1 AND id_giocatore > 0
+                              AND id_squadra IN ($listaA) AND giornata IN ($listaG)") as $r) {
+            if (isset($giornatePerAvv[(int) $r["id_squadra"]][(int) $r["giornata"]])) {
+                $avversari[] = (float) $r["voto"];
+            }
+        }
+    }
+    $out = $vuoto;
+    $out["schierati"] = dst_voti_stat($miei, $avversari);
+
+    // ── Vista rosa ──
+    try {
+        $mieiR = array_map(fn($r) => (float) $r["voto"], sr_voti_rosa($stagione, $idSquadra, $champ, $giornate));
+        $avvR = [];
+        foreach ($giornatePerAvv as $idAvv => $gAvv) {
+            foreach (sr_voti_rosa($stagione, $idAvv, $champ, array_keys($gAvv)) as $r) {
+                $avvR[] = (float) $r["voto"];
+            }
+        }
+        $out["rosa"] = dst_voti_stat($mieiR, $avvR);
+    } catch (StatisticheRosaNonDisponibili $e) {
+        $out["rosa_non_disponibile"] = $e->getMessage();
+    }
+    return $out;
+}
+
 api_success([
     "stagione"       => $stagione,
     "competizione"   => $comp,
@@ -152,4 +275,5 @@ api_success([
     "gol"            => $gol,
     "matrice"        => ds_matrice($tutteSquadre, $idSquadra, $partite),
     "punteggi"       => $punteggi,
+    "voti"           => dst_voti($stagione, $idSquadra, $champ, $partite),
 ]);

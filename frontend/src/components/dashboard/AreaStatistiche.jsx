@@ -6,7 +6,7 @@ import { useFetch } from '../../hooks/useFetch'
 import { getDashboardStatistiche } from '../../api/client'
 import { LoadingState, ErrorState, EmptyState, RoleBadge } from '../ui'
 import {
-  Section, Vuoto, BarraPerc, PallinoForma, MatriceScontri, LogoCompatto, BadgeVista, fmt,
+  Section, Vuoto, BarraPerc, PallinoForma, MatriceScontri, LogoCompatto, BadgeVista, Indicatore, fmt,
 } from './shared'
 import AreaRuoli from './AreaRuoli'
 import { NomeConBandiera } from '../Bandiera'
@@ -55,7 +55,74 @@ function Intro({ ctx }) {
   )
 }
 
-function SezioneRisultati({ s, ctx }) {
+// ── Voti (voto puro, senza bonus/malus) ──────────────────────
+
+function etichettaFascia(f) {
+  return `${f.da} – ${f.a}`
+}
+
+function BloccoVoti({ v, vista, duale }) {
+  const { giocatori, avversari, sufficienti, insufficienti, fasce, soglia } = v
+  const perc = x => (x === null || x === undefined ? '–' : `${fmt(x, 1)}%`)
+  const totale = giocatori.n
+  return (
+    <div className="p-4 space-y-5 min-w-0">
+      {duale && <BadgeVista vista={vista} />}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Indicatore label="Media voto giocatori" value={fmt(giocatori.media, 2)} tono="text-grass-400" />
+        <Indicatore label="Media voto avversari" value={fmt(avversari.media, 2)} />
+        <Indicatore label="Voto sufficiente" value={perc(sufficienti.perc)} sub={`${sufficienti.n} voti ≥ ${fmt(soglia, 0)}`} tono="text-green-400" />
+        <Indicatore label="Voto insufficiente" value={perc(insufficienti.perc)} sub={`${insufficienti.n} voti < ${fmt(soglia, 0)}`} tono="text-red-400" />
+      </div>
+      <div>
+        <p className="text-xs uppercase tracking-widest text-slate-500 mb-2">Giocatori per fascia di voto</p>
+        <div className="space-y-2">
+          {fasce.map(f => (
+            <BarraPerc key={f.da} label={etichettaFascia(f)} valore={f.n} totale={totale}
+                       colore={f.da >= soglia ? 'bg-green-500' : 'bg-red-500'}
+                       dx={`${f.n} · ${totale > 0 ? Math.round((f.n / totale) * 100) : 0}%`} />
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Segue il filtro giocatori della rotellina (solo schierati / intera rosa); in modalità duale mostra le due viste.
+function WidgetVoti({ voti, vista, vistaAlt }) {
+  const richieste = vistaAlt ? [vista, vistaAlt] : [vista]
+  // Se la vista "rosa" non è calcolabile ricade sui soli schierati
+  const rosaOk = !!voti?.rosa
+  const viste = [...new Set(richieste.map(v => (v === 'ROSA' && !rosaOk ? 'SCHIERATI' : v)))]
+  const dati = viste.map(v => ({ vista: v, v: v === 'ROSA' ? voti?.rosa : voti?.schierati })).filter(x => x.v)
+  const nota = richieste.includes('ROSA') && !rosaOk ? voti?.rosa_non_disponibile : null
+  const duale = dati.length > 1
+
+  if (dati.length === 0) {
+    return (
+      <Section title="Voti" icon={Star}>
+        <Vuoto>Nessun voto disponibile.</Vuoto>
+      </Section>
+    )
+  }
+  return (
+    <Section title="Voti" icon={Star}
+             right={duale ? undefined : <BadgeVista vista={dati[0].vista} />}>
+      <div className={duale ? 'grid grid-cols-1 2xl:grid-cols-2 divide-y 2xl:divide-y-0 2xl:divide-x divide-white/5' : ''}>
+        {dati.map(x => <BloccoVoti key={x.vista} v={x.v} vista={x.vista} duale={duale} />)}
+      </div>
+      <p className="px-4 pb-4 text-[11px] text-slate-600">
+        Voto puro = voto base senza bonus/malus. Media di tutti i voti dei giocatori
+        ({dati[0].vista === 'ROSA' ? 'tutta la rosa con voto, anche se non schierata' : 'schierati, che hanno concorso al punteggio'}; riserve d’ufficio escluse):
+        per la tua squadra in tutte le partite, per gli avversari nella partita giocata contro di te.
+        Percentuali e fasce (passo 1) riguardano i tuoi giocatori; sufficiente = voto ≥ {fmt(dati[0].v.soglia, 0)}.
+        {nota && <span className="text-gold-400"> {nota} Vengono mostrati i soli schierati.</span>}
+      </p>
+    </Section>
+  )
+}
+
+function SezioneRisultati({ s, ctx, vista, vistaAlt }) {
   const [nForma, setNForma] = useState(5)
   const forma = s.forma.slice(0, nForma)
 
@@ -70,6 +137,8 @@ function SezioneRisultati({ s, ctx }) {
           <CardMetrica k="fanta_min" ctx={ctx} />
         </div>
       </Section>
+
+      <WidgetVoti voti={s.voti} vista={vista} vistaAlt={vistaAlt} />
 
       <Section title="Forma" icon={ClipboardList}
                right={
@@ -316,7 +385,7 @@ export default function AreaStatistiche({ d, stagione, idSquadra, competizione, 
         {caricamento ? <LoadingState label="Calcolo statistiche..." />
           : error ? <ErrorState message={error} onRetry={refetch} />
           : nessunaPartita ? <EmptyState label={champ ? 'Nessuna partita di Champions ancora giocata.' : 'Nessuna giornata ancora giocata.'} />
-          : <SezioneRisultati s={{ ...s, competizione }} ctx={ctx} />}
+          : <SezioneRisultati s={{ ...s, competizione }} ctx={ctx} vista={vista} vistaAlt={vistaAlt} />}
       </div>
 
       {s && !nessunaPartita && (

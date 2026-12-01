@@ -38,6 +38,13 @@
 //   ultima_formazione_avversario  ultima formazione schierata dall'avversario nella
 //                      competizione selezionata (campionato o Champions), con voti e
 //                      fantavoti: {giornata, partita, giocatori}; null se non ha giocato
+//   rosa[].forma / forma_rosa, rosa_avversario[].forma / forma_rosa
+//                      widget "Giocatori piu' in forma": stesse medie di presenze/media_voto/
+//                      media_fantavoto ma calcolate SOLO sulle ultime DP_GIORNATE_FORMA (5)
+//                      giornate giocate (e chiuse) dalla squadra nella competizione:
+//                      `forma` = solo schierati, `forma_rosa` = tutta la rosa (null se non
+//                      calcolabile). Le giornate considerate sono in giornate_forma
+//                      {mia, avversario}.
 //   rosa_avversario[].presenze / media_voto / media_fantavoto / tutta_rosa  medie dei
 //                      giocatori dell'avversario nella competizione (stesso significato di `rosa`):
 //                      servono a evidenziare i giocatori da temere (fantamedia piu' alta)
@@ -68,6 +75,9 @@ require_once __DIR__ . "/lib/StatisticheRosa.php";
 require_once __DIR__ . "/lib/ListaGiocatori.php";
 
 const FORMAZIONE_AVVERSARIO_VISIBILE = true;
+
+// Perimetro del widget "Giocatori piu' in forma": ultime N giornate giocate dalla squadra
+const DP_GIORNATE_FORMA = 5;
 
 $stagione  = param_int("stagione");
 $idSquadra = param_int("id_squadra");
@@ -102,6 +112,7 @@ $vuoto = [
     "formazioni" => ["mia" => null, "mia_nascosta" => false, "avversario" => null, "avversario_nascosta" => false],
     "giornata_serie_a" => null, "rosa" => [], "incontri_serie_a" => [],
     "rosa_avversario" => [], "incontri_avversario" => [], "ultima_formazione_avversario" => null,
+    "giornate_forma" => ["mia" => [], "avversario" => []],
 ];
 if ($conclusa) api_success($vuoto);
 
@@ -130,6 +141,43 @@ function dp_squadre_serie_a(int $stagione): array
         $mappa[(int) $r["id_giocatore"]] = $r["squadra"];
     }
     return $mappa;
+}
+
+/** Ultime $n giornate (in ordine crescente) tra le partite giocate e pubbliche di una squadra. */
+function dp_ultime_giornate(array $partite, int $n): array
+{
+    $g = array_values(array_unique(array_map(fn($p) => (int) $p["giornata"], $partite)));
+    sort($g);
+    return array_slice($g, -$n);
+}
+
+/**
+ * Presenze e medie dei soli giocatori schierati (giocata = 1) nelle giornate indicate:
+ * id_giocatore => riga con presenze, voto, fantavoto (stesso formato di $medie).
+ */
+function dp_medie_schierati(string $tabVoti, int $stagione, int $idSquadra, array $giornate): array
+{
+    if (!$giornate) return [];
+    $lista = implode(",", array_map("intval", $giornate));
+    $out = [];
+    foreach (query_all("SELECT v.id_giocatore, COUNT(*) AS presenze, AVG(v.voto) AS voto, AVG(v.totale) AS fantavoto
+                        FROM $tabVoti v
+                        WHERE v.stagione = $stagione AND v.id_squadra = $idSquadra AND v.giocata = 1
+                          AND v.giornata IN ($lista)
+                        GROUP BY v.id_giocatore") as $r) {
+        $out[(int) $r["id_giocatore"]] = $r;
+    }
+    return $out;
+}
+
+/** Riga {presenze, media_voto, media_fantavoto} di un giocatore dalle medie degli schierati. */
+function dp_riga_forma(?array $m): array
+{
+    return [
+        "presenze"        => $m ? (int) $m["presenze"] : 0,
+        "media_voto"      => $m ? round((float) $m["voto"], 2) : null,
+        "media_fantavoto" => $m ? round((float) $m["fantavoto"], 2) : null,
+    ];
 }
 
 /** Modulo ("4-3-3") dai conteggi dei titolari per ruolo; null se non sono 11. */
@@ -298,6 +346,16 @@ try {
     $rosaNonDisponibile = $e->getMessage();
 }
 
+// Widget "Giocatori piu' in forma": ultime DP_GIORNATE_FORMA giornate giocate dalla squadra
+$giornateFormaMia = dp_ultime_giornate($mieiRisultati, DP_GIORNATE_FORMA);
+$medieFormaMia = dp_medie_schierati($tabVoti, $stagione, $idSquadra, $giornateFormaMia);
+$formaRosaMia = null;
+if ($rosaNonDisponibile === null) {
+    try {
+        $formaRosaMia = sr_medie_per_giocatore(sr_voti_rosa($stagione, $idSquadra, $champ, $giornateFormaMia));
+    } catch (StatisticheRosaNonDisponibili $e) { /* resta null */ }
+}
+
 $partiteSerieA = query_all("SELECT n_partita, data_partita, ora_partita, squadra_casa, squadra_ospite
                             FROM NEW_CALENDARIO_SERIE_A
                             WHERE stagione = $stagione AND giornata = $giornataSerieA
@@ -334,6 +392,9 @@ foreach (query_all("SELECT id, descrizione, ruolo FROM NEW_GIOCATORI
         "media_fantavoto"  => $m ? round((float) $m["fantavoto"], 2) : null,
         "tutta_rosa"   => $mediePerRosa === null ? null
                           : ($mediePerRosa[$id] ?? ["presenze" => 0, "media_voto" => null, "media_fantavoto" => null]),
+        "forma"        => dp_riga_forma($medieFormaMia[$id] ?? null),
+        "forma_rosa"   => $formaRosaMia === null ? null
+                          : ($formaRosaMia[$id] ?? ["presenze" => 0, "media_voto" => null, "media_fantavoto" => null]),
     ];
 }
 
@@ -359,8 +420,17 @@ $incontri = array_map(fn($p) => [
 // ── Rosa dell'avversario e suoi giocatori negli incontri di Serie A ──
 
 $rosaAvv = [];
+$giornateFormaAvv = [];
 if ($match) {
     $idAvvRosa = (int) $match["avversario"]["id"];
+
+    // Widget "Giocatori piu' in forma": ultime DP_GIORNATE_FORMA giornate giocate dall'avversario
+    $giornateFormaAvv = dp_ultime_giornate($partiteAvv ?? [], DP_GIORNATE_FORMA);
+    $medieFormaAvv = dp_medie_schierati($tabVoti, $stagione, $idAvvRosa, $giornateFormaAvv);
+    $formaRosaAvv = null;
+    try {
+        $formaRosaAvv = sr_medie_per_giocatore(sr_voti_rosa($stagione, $idAvvRosa, $champ, $giornateFormaAvv));
+    } catch (StatisticheRosaNonDisponibili $e) { /* resta null: si usano i soli schierati */ }
 
     // Medie dei giocatori dell'avversario nella competizione (schierati e tutta la rosa)
     $medieAvv = [];
@@ -399,6 +469,9 @@ if ($match) {
             "media_fantavoto" => $ma ? round((float) $ma["fantavoto"], 2) : null,
             "tutta_rosa"   => $mediePerRosaAvv === null ? null
                               : ($mediePerRosaAvv[$id] ?? ["presenze" => 0, "media_voto" => null, "media_fantavoto" => null]),
+            "forma"        => dp_riga_forma($medieFormaAvv[$id] ?? null),
+            "forma_rosa"   => $formaRosaAvv === null ? null
+                              : ($formaRosaAvv[$id] ?? ["presenze" => 0, "media_voto" => null, "media_fantavoto" => null]),
         ];
     }
 }
@@ -435,4 +508,5 @@ api_success([
     "rosa_avversario"   => $rosaAvv,
     "incontri_avversario" => $incontriAvv,
     "ultima_formazione_avversario" => $ultimaFormAvv,
+    "giornate_forma"  => ["mia" => $giornateFormaMia, "avversario" => $giornateFormaAvv],
 ]);

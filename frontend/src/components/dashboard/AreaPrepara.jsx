@@ -134,7 +134,7 @@ function FormaAvversario({ forma, nome, champ }) {
   const [n, setN] = useState(5)
   const lista = forma.slice(0, n)
   return (
-    <Section title={`Forma di ${nome}`} icon={ClipboardList}
+    <Section title={`Ultimi risultati di ${nome}`} icon={ClipboardList}
              right={
                <span className="inline-flex gap-1">
                  {[5, 10].map(k => (
@@ -178,8 +178,8 @@ function ModuliAvversario({ moduli, nome }) {
   )
 }
 
-// ── Stato di forma (avversario / propria squadra) ────────────
-// I primi N (5 o 10) giocatori per fantamedia, secondo il filtro giocatori della rotellina.
+// ── Giocatori più in forma (avversario / propria squadra) ────
+// I primi N (5 o 10) giocatori per fantamedia nelle ultime 5 giornate giocate, secondo il filtro giocatori della rotellina.
 
 function SezioneForma({ rosa, vista, vistaAlt, n, onN, soggetto, champ, rosaNonDisponibile = null }) {
   const viste = vistaAlt ? [vista, vistaAlt] : [vista]
@@ -285,7 +285,7 @@ export default function AreaPrepara({ d, stagione, idSquadra, competizione, vist
     () => getDashboardPrepara(stagione, idSquadra, competizione),
     [stagione, idSquadra, competizione]
   )
-  // Stato di forma: quanti giocatori mostrare (primi 5 / primi 10), separatamente per avversario e propria squadra
+  // Giocatori più in forma: quanti giocatori mostrare (primi 5 / primi 10), separatamente per avversario e propria squadra
   const [nFormaAvv, setNFormaAvv] = useState(N_FORMA_DEFAULT)
   const [nFormaMia, setNFormaMia] = useState(N_FORMA_DEFAULT)
 

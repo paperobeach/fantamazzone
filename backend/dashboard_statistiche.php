@@ -32,6 +32,7 @@ require_once __DIR__ . "/lib/StatoGiornata.php";
 require_once __DIR__ . "/lib/ChampionsCalendario.php";
 require_once __DIR__ . "/lib/DashboardSquadra.php";
 require_once __DIR__ . "/lib/StatisticheRosa.php";
+require_once __DIR__ . "/lib/StatisticheVoti.php";   // soglia, fasce e statistiche dei voti (condivise con la Dashboard lega)
 
 $stagione  = param_int("stagione");
 $idSquadra = param_int("id_squadra");
@@ -145,52 +146,6 @@ $punteggi = array_values($punteggi);
 usort($punteggi, fn($a, $b) => [$b["n"], $b["golf"] - $b["gols"]] <=> [$a["n"], $a["golf"] - $a["gols"]]);
 
 // ── Voti (voto puro, senza bonus/malus) ──────────────────────
-
-/** Soglia di sufficienza del voto puro: >= soglia sufficiente, < soglia insufficiente. */
-const DST_SOGLIA_SUFFICIENZA = 6.0;
-
-/**
- * Distribuzione dei voti per fasce di ampiezza 1: [da, da+1), a partire dal
- * numero intero che contiene il voto minimo. Include le fasce vuote
- * intermedie, così il grafico non ha "buchi".
- */
-function dst_fasce_voti(array $voti): array
-{
-    if (!$voti) return [];
-    $da  = (int) floor(min($voti));
-    $max = max($voti);
-    $out = [];
-    for ($a = $da; $a <= $max + 1e-9; $a++) {
-        $n = 0;
-        foreach ($voti as $v) if ($v >= $a - 1e-9 && $v < $a + 1 - 1e-9) $n++;
-        $out[] = ["da" => $a, "a" => $a + 1, "n" => $n];
-    }
-    return $out;
-}
-
-/**
- * Statistiche dai voti puri (voto base, senza bonus/malus) dei giocatori della
- * squadra ($miei) e degli avversari ($avversari): liste di float, un voto per
- * giocatore per partita. Medie su tutti i voti; percentuali e fasce riguardano
- * i giocatori della squadra. Null se non c'è alcun voto.
- */
-function dst_voti_stat(array $miei, array $avversari): ?array
-{
-    $n = count($miei);
-    $nAvv = count($avversari);
-    if ($n === 0 && $nAvv === 0) return null;
-
-    $suff = count(array_filter($miei, fn($v) => $v >= DST_SOGLIA_SUFFICIENZA - 1e-9));
-    $insu = $n - $suff;
-    return [
-        "soglia"       => DST_SOGLIA_SUFFICIENZA,
-        "giocatori"    => ["n" => $n,    "media" => $n    ? round(array_sum($miei) / $n, 2) : null],
-        "avversari"    => ["n" => $nAvv, "media" => $nAvv ? round(array_sum($avversari) / $nAvv, 2) : null],
-        "sufficienti"   => ["n" => $suff, "perc" => $n ? round($suff / $n * 100, 1) : null],
-        "insufficienti" => ["n" => $insu, "perc" => $n ? round($insu / $n * 100, 1) : null],
-        "fasce"        => dst_fasce_voti($miei),
-    ];
-}
 
 /**
  * Widget "Voti" della sezione Risultati, per i due filtri giocatori.

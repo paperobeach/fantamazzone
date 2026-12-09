@@ -4,29 +4,30 @@
 // scomparsa (prossima giornata / LIVE della giornata in corso), navigazione
 // a tab (nell'URL: ?tab=...) e barra fissa di navigazione per sezione
 // all'interno del tab.
-// Tab sviluppati: Record storici. Gli altri sono segnaposto.
+// Tab sviluppati: Statistiche, Record storici. Gli altri sono segnaposto.
 // ============================================================
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { LayoutGrid, ListOrdered, Trophy as TrophyIcon, Users, Repeat } from 'lucide-react'
+import { BarChart3, ListOrdered, Trophy as TrophyIcon, Users, Repeat } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import HeaderLega from '../components/lega/HeaderLega'
 import AreaRecord, { SEZIONI_RECORD } from '../components/lega/AreaRecord'
-import { BarraSezioni, CONFIG_DEFAULT } from '../components/dashboard/NavSezioni'
+import AreaStatisticheLega, { SEZIONI_STATISTICHE_LEGA } from '../components/lega/AreaStatisticheLega'
+import { BarraSezioni, CONFIG_DEFAULT, visteAttive, vistaPrincipale, vistaAlternativa } from '../components/dashboard/NavSezioni'
 import { AreaInArrivo } from '../components/dashboard/AreeMinori'
 
 const TAB = [
-  { value: 'panoramica',  label: 'Panoramica',      icon: LayoutGrid },
+  { value: 'statistiche', label: 'Statistiche',     icon: BarChart3 },
   { value: 'classifiche', label: 'Classifiche',     icon: ListOrdered },
   { value: 'record',      label: 'Record storici',  icon: TrophyIcon },
   { value: 'squadre',     label: 'Squadre',         icon: Users },
   { value: 'mercato',     label: 'Mercato',         icon: Repeat },
 ]
-const TAB_DEFAULT = 'panoramica'
+const TAB_DEFAULT = 'statistiche'
 
 // Sezioni della barra fissa di ogni tab (id = elemento con classe sezione-scroll)
 const SEZIONI_TAB = {
-  panoramica: [], classifiche: [], squadre: [], mercato: [],
+  statistiche: SEZIONI_STATISTICHE_LEGA, classifiche: [], squadre: [], mercato: [],
   record: SEZIONI_RECORD,
 }
 
@@ -52,7 +53,10 @@ const CHIAVE_CONFIG = 'fanta_lega_config'
 function leggiConfig() {
   try {
     const c = JSON.parse(sessionStorage.getItem(CHIAVE_CONFIG) || 'null')
-    return { ...CONFIG_DEFAULT, competizione: c?.competizione === 'CHAMP' ? 'CHAMP' : 'CAMP' }
+    return {
+      competizione: c?.competizione === 'CHAMP' ? 'CHAMP' : CONFIG_DEFAULT.competizione,
+      viste: visteAttive(c),
+    }
   } catch { return CONFIG_DEFAULT }
 }
 
@@ -72,6 +76,9 @@ export default function DashboardLega() {
     try { sessionStorage.setItem(CHIAVE_CONFIG, JSON.stringify(c)) } catch { /* storage non disponibile */ }
   }, [])
 
+  const vista = vistaPrincipale(config)        // in modalità duale: SCHIERATI
+  const vistaAlt = vistaAlternativa(config)    // in modalità duale: ROSA, affiancata alla principale
+
   const titolo = TAB.find(t => t.value === tab)?.label
 
   return (
@@ -80,9 +87,13 @@ export default function DashboardLega() {
 
       <div className="mt-4 mb-3"><NavTab value={tab} onChange={setTab} /></div>
 
-      <BarraSezioni sezioni={SEZIONI_TAB[tab] ?? []} config={config} onConfig={setConfig} soloCompetizione />
+      <BarraSezioni sezioni={SEZIONI_TAB[tab] ?? []} config={config} onConfig={setConfig} soloCompetizione={tab !== 'statistiche'} />
 
-      {tab === 'record' ? <AreaRecord competizione={config.competizione} /> : <AreaInArrivo titolo={titolo} />}
+      {tab === 'statistiche' && (
+        <AreaStatisticheLega stagione={ultimaStagione} competizione={config.competizione} vista={vista} vistaAlt={vistaAlt} />
+      )}
+      {tab === 'record' && <AreaRecord competizione={config.competizione} />}
+      {tab !== 'statistiche' && tab !== 'record' && <AreaInArrivo titolo={titolo} />}
     </div>
   )
 }

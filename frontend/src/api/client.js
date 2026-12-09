@@ -814,6 +814,11 @@ export const getDashboardLive = (stagione, id_squadra) =>
 export const getDashboardLega = (stagione) =>
   get('dashboard_lega.php', { stagione })
 
+// Scheda "Statistiche" della Dashboard lega: fantapunti, voti (per entrambi i filtri giocatori),
+// casa/trasferta e partite di tutte le squadre (forma, matrice dei risultati), per UNA competizione.
+export const getDashboardLegaStatistiche = (stagione, competizione = 'CAMP') =>
+  get('dashboard_lega_statistiche.php', { stagione, competizione })
+
 // Record storici dei giocatori su tutte le stagioni.
 // competizione: 'CAMP' | 'CHAMP'; ruolo: 0 = tutti, 1..4 = reparto.
 export const getRecordStorici = (competizione = 'CAMP', ruolo = 0) =>

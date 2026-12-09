@@ -6,8 +6,9 @@
 //        → stato: configurazione, sessioni, sessione corrente, ordine di
 //          chiamata, squadra di turno, scadenza, classifica salvata.
 //          (la GET esegue anche mr_tick: apre/chiude sessioni, solleciti)
-// GET  ?stagione=2026&modo=svincolati[&ruolo=2][&q=rossi]
-//        → svincolati con flag "acquistabile" (false se ceduti nella finestra o se non
+// GET  ?stagione=2026&modo=svincolati[&ruolo=2][&q=rossi][&id_richiedente=3]
+//        → svincolati con flag "acquistabile" (false se ceduti dalla squadra id_richiedente
+//          nella finestra, se ceduti da altre squadre nella sessione aperta, oppure se non
 //          piu' in lista: in tal caso anche "fuori_lista" = true)
 // GET  ?stagione=2026&modo=analisi_svincolati[&id_richiedente=3]
 //        → pagina "Mercato > Svincolati": tutti gli svincolati con statistiche
@@ -72,7 +73,8 @@ $finestra = MR_FINESTRA_1;
 switch ($modo) {
     case "svincolati":
         $ruolo = param_int("ruolo", false);
-        api_success(mr_svincolati($stagione, $finestra, $ruolo ?: null, trim((string) (param_str("q", false) ?? ""))));
+        $rich  = param_int("id_richiedente", false);
+        api_success(mr_svincolati($stagione, $finestra, $ruolo ?: null, trim((string) (param_str("q", false) ?? "")), $rich ?: null));
     case "analisi_svincolati":
         $rich = param_int("id_richiedente", false);
         api_success(mr_analisi_svincolati($stagione, $finestra, $rich ?: null));

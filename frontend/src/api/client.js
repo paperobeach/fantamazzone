@@ -830,9 +830,10 @@ export const getRecordStorici = (competizione = 'CAMP', ruolo = 0) =>
 export const getMercato = (stagione) =>
   get('mercato.php', { stagione, id_richiedente: idRichiedente() })
 
-// Svincolati (con flag "acquistabile"); ruolo 1..4 facoltativo, q = ricerca per nome
+// Svincolati (con flag "acquistabile": false per la squadra cedente nella finestra e per tutte nella sessione della cessione);
+// ruolo 1..4 facoltativo, q = ricerca per nome
 export const getMercatoSvincolati = (stagione, ruolo, q) =>
-  get('mercato.php', { stagione, modo: 'svincolati', ruolo: ruolo || null, q: q || null })
+  get('mercato.php', { stagione, modo: 'svincolati', ruolo: ruolo || null, q: q || null, id_richiedente: idRichiedente() })
 
 // Analisi degli svincolati (pagina "Mercato > Svincolati"): statistiche, indice di valore,
 // prezzo e, per l'utente loggato, budget residuo e sostenibilità dell'acquisto

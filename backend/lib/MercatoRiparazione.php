@@ -19,7 +19,9 @@
 //    un proprio giocatore dello stesso ruolo (i crediti con cui era stato
 //    pagato vengono recuperati), oppure passare.
 //  - Non si puo' acquistare un giocatore ceduto da un'altra squadra nella
-//    stessa sessione, ne' un giocatore precedentemente ceduto nella finestra.
+//    stessa sessione. Una squadra non puo' (ri)acquistare un giocatore da lei
+//    stessa ceduto in tutta la finestra. Dalle sessioni successive a quella
+//    della cessione, le altre squadre possono acquistare il giocatore.
 //  - Budget (parametro MERCATO_BUDGET_CREDITI, default 470): crediti totali di
 //    ogni squadra. Il budget a disposizione e' il residuo di quanto non speso
 //    per la rosa (somma di NEW_GIOCATORI.crediti, che comprende anche il saldo
@@ -415,12 +417,26 @@ function mr_verifica_turno(int $stagione, int $finestra, int $idSquadra): array
     return [$sess, $turno];
 }
 
-/** Giocatore ceduto nella finestra: ['sessione'=>, 'id_squadra'=>] o null. */
-function mr_giocatore_ceduto(int $stagione, int $finestra, int $idGiocatore): ?array
+/**
+ * Giocatori NON acquistabili per una squadra, per effetto delle cessioni di mercato:
+ *  - quelli da lei stessa ceduti in qualunque sessione della finestra;
+ *  - quelli ceduti da un'altra squadra nella sessione indicata ($sessione).
+ * Le altre squadre possono acquistare un giocatore ceduto solo dalle sessioni successive.
+ * Ritorna [id_giocatore => true].
+ */
+function mr_non_acquistabili(int $stagione, int $finestra, ?int $idSquadra, ?int $sessione): array
 {
-    return query_one("SELECT sessione, id_squadra FROM NEW_MERCATO_TRANSAZIONI
-                      WHERE stagione = $stagione AND finestra = $finestra AND tipo = 'SCAMBIO'
-                        AND id_giocatore_ceduto = $idGiocatore ORDER BY id LIMIT 1") ?: null;
+    $cond = [];
+    if ($idSquadra)           $cond[] = "id_squadra = $idSquadra";
+    if ($sessione !== null)   $cond[] = "sessione = $sessione";
+    if (!$cond) return [];
+    $out = [];
+    foreach (query_all("SELECT id_giocatore_ceduto FROM NEW_MERCATO_TRANSAZIONI
+                        WHERE stagione = $stagione AND finestra = $finestra AND tipo = 'SCAMBIO'
+                          AND (" . implode(" OR ", $cond) . ")") as $r) {
+        $out[(int) $r["id_giocatore_ceduto"]] = true;
+    }
+    return $out;
 }
 
 function mr_acquista(int $stagione, int $finestra, int $idSquadra, int $idAcq, int $idCed): array
@@ -448,12 +464,13 @@ function mr_acquista(int $stagione, int $finestra, int $idSquadra, int $idAcq, i
         }
         $ruolo = (int) $acq["ruolo"];
 
-        $prec = mr_giocatore_ceduto($stagione, $finestra, $idAcq);
-        if ($prec) {
-            if ((int) $prec["sessione"] === $k && (int) $prec["id_squadra"] !== $idSquadra) {
-                throw new MercatoErrore("Il giocatore e' stato ceduto in questa sessione da un'altra squadra: non e' acquistabile", 400);
-            }
-            throw new MercatoErrore("Il giocatore e' stato ceduto in precedenza nel mercato di riparazione: non e' acquistabile", 400);
+        // 1) squadra cedente: mai riacquistabile nella finestra
+        if (isset(mr_non_acquistabili($stagione, $finestra, $idSquadra, null)[$idAcq])) {
+            throw new MercatoErrore("Hai ceduto questo giocatore nel mercato di riparazione: non puoi riacquistarlo", 400);
+        }
+        // 2) altre squadre: non acquistabile nella stessa sessione della cessione
+        if (isset(mr_non_acquistabili($stagione, $finestra, null, $k)[$idAcq])) {
+            throw new MercatoErrore("Il giocatore e' stato ceduto in questa sessione da un'altra squadra: non e' acquistabile in questa sessione", 400);
         }
 
         $prezzo = (int) $cfg["prezzi"][$ruolo];
@@ -635,16 +652,14 @@ function mr_stato(int $stagione, int $finestra, ?int $idRichiedente): array
     return $out;
 }
 
-function mr_svincolati(int $stagione, int $finestra, ?int $ruolo, string $q): array
+function mr_svincolati(int $stagione, int $finestra, ?int $ruolo, string $q, ?int $idRichiedente = null): array
 {
     $w = "stagione = $stagione";
     if ($ruolo !== null) $w .= " AND ruolo = $ruolo";
     if ($q !== "") $w .= " AND descrizione LIKE '%" . mr_esc($q) . "%'";
-    $ceduti = [];
-    foreach (query_all("SELECT id_giocatore_ceduto FROM NEW_MERCATO_TRANSAZIONI
-                        WHERE stagione = $stagione AND finestra = $finestra AND tipo = 'SCAMBIO'") as $r) {
-        $ceduti[(int) $r["id_giocatore_ceduto"]] = true;
-    }
+    // Non acquistabili: ceduti dalla squadra richiedente (intera finestra) e ceduti da altre squadre nella sessione aperta
+    $sessAperta = mr_sessione_aperta($stagione, $finestra);
+    $ceduti = mr_non_acquistabili($stagione, $finestra, $idRichiedente ?: null, $sessAperta ? (int) $sessAperta["sessione"] : null);
     $fuoriLista = lg_fuori_lista($stagione);   // non piu' nel listone: mai acquistabili
     $out = [];
     foreach (query_all("SELECT id, descrizione, ruolo, nazione FROM NEW_GIOCATORI_SVINCOLATI WHERE $w ORDER BY ruolo, descrizione") as $r) {
@@ -787,11 +802,9 @@ function mr_analisi_svincolati(int $stagione, int $finestra, ?int $idRichiedente
                         WHERE stagione = $stagione ORDER BY ruolo, descrizione") as $r) {
         $svinc[(int) $r["id"]] = $r;
     }
-    $ceduti = [];
-    foreach (query_all("SELECT id_giocatore_ceduto FROM NEW_MERCATO_TRANSAZIONI
-                        WHERE stagione = $stagione AND finestra = $finestra AND tipo = 'SCAMBIO'") as $r) {
-        $ceduti[(int) $r["id_giocatore_ceduto"]] = true;
-    }
+    // Non acquistabili: ceduti dalla squadra richiedente (intera finestra) e ceduti da altre squadre nella sessione aperta
+    $sessAperta = mr_sessione_aperta($stagione, $finestra);
+    $ceduti = mr_non_acquistabili($stagione, $finestra, $idRichiedente ?: null, $sessAperta ? (int) $sessAperta["sessione"] : null);
 
     // Voti Serie A: un passaggio su tutti i giocatori (serve anche la media del ruolo)
     $statiRuolo = [1 => [0.0, 0], 2 => [0.0, 0], 3 => [0.0, 0], 4 => [0.0, 0]];  // [somma fantavoti, presenze]

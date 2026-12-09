@@ -101,7 +101,7 @@ function PannelloOperazione({ stagione, idSquadra, mercato, onDone }) {
               <RoleBadge ruolo={g.ruolo} />
               <span className="flex-1 truncate">{g.descrizione}</span>
               {!g.acquistabile
-                ? <span className="text-[10px] text-slate-600">{g.fuori_lista ? 'non più in lista: non acquistabile' : 'ceduto: non acquistabile'}</span>
+                ? <span className="text-[10px] text-slate-600">{g.fuori_lista ? 'non più in lista: non acquistabile' : 'ceduto: non acquistabile in questa sessione'}</span>
                 : sforaConCessione(g)
                   ? <span className="text-[10px] text-red-400">oltre budget ({mercato.prezzi[g.ruolo]} cr.)</span>
                   : <span className="text-xs text-mono text-slate-500">{mercato.prezzi[g.ruolo]} cr.</span>}

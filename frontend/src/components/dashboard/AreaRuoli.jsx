@@ -19,13 +19,15 @@ const REPARTI = [
 
 const TOOLTIP_STYLE = { background: '#0f1f2e', border: '1px solid #ffffff1a', borderRadius: 8, fontSize: 12 }
 
-const fmtMod = v => (v > 0 ? `+${fmt(v, 1)}` : fmt(v, 1))
+export const fmtMod = v => (v > 0 ? `+${fmt(v, 1)}` : fmt(v, 1))
 const fmtGiornata = g => `G${g}`
 
 // ── Grafici ──────────────────────────────────────────────────
+// Istogramma, BarreGiornata, LineaVoti e fmtMod sono riusati dal dettaglio dei reparti della
+// Dashboard lega (components/lega/RepartiLega.jsx).
 
 /** Istogramma semplice: data = [{ etichetta, n }] */
-function Istogramma({ data, titolo, colore = '#4ade80', unita = 'partite', altezza = 'h-52' }) {
+export function Istogramma({ data, titolo, colore = '#4ade80', unita = 'partite', altezza = 'h-52' }) {
   if (!data?.length) return <Vuoto>Nessun dato.</Vuoto>
   return (
     <GraficoZoom titolo={titolo} altezza={altezza}>
@@ -45,7 +47,7 @@ function Istogramma({ data, titolo, colore = '#4ade80', unita = 'partite', altez
 }
 
 /** Barre per giornata; con `segno` colora in verde i valori positivi e in rosso i negativi. */
-function BarreGiornata({ giornate, campo, nome, titolo, colore = '#4ade80', segno = false }) {
+export function BarreGiornata({ giornate, campo, nome, titolo, colore = '#4ade80', segno = false }) {
   if (!giornate?.length) return <Vuoto>Nessuna partita.</Vuoto>
   const dati = giornate.map(g => ({ giornata: g.giornata, valore: g[campo] }))
   return (
@@ -75,7 +77,7 @@ const LINEE_VOTI = [
   { key: 'media_fantavoto', nome: 'Fantavoto', colore: '#fbbf24' },
 ]
 
-function LineaVoti({ giornate, titolo = 'Media voto del reparto per giornata' }) {
+export function LineaVoti({ giornate, titolo = 'Media voto del reparto per giornata' }) {
   const { evid, toggle, reset } = useEvidenzia(LINEE_VOTI.map(l => l.key))
   if (!giornate?.length) return <Vuoto>Nessuna partita.</Vuoto>
   // La serie evidenziata è disegnata per ultima, quindi sopra l'altra

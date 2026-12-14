@@ -16,7 +16,12 @@
 //     giocatori della squadra (tutte le sue partite) e degli avversari
 //     (nella partita contro la squadra); riserve d'ufficio escluse;
 //   - partite: elenco compatto delle partite di ogni squadra, da cui la UI
-//     ricava forma (ultime N) e matrice dei risultati.
+//     ricava forma (ultime N) e matrice dei risultati;
+//   - gol: metriche di gol (segnati/subiti, clean sheet, partite con/senza gol)
+//     del catalogo di lib/MetricheSquadra.php, con il numero di partite
+//     corrispondenti, e distribuzione dei punteggi finali di tutta la lega;
+//   - reparti: media voto/fantavoto, gol, clean sheet e giocatori con voto di
+//     ogni reparto per ogni squadra (lib/StatisticheLegaReparti.php).
 //
 // Va incluso DOPO connect.php, lib/StatoGiornata.php,
 // lib/ChampionsCalendario.php e lib/DashboardSquadra.php.
@@ -25,11 +30,15 @@
 require_once __DIR__ . "/MetricheSquadra.php";
 require_once __DIR__ . "/StatisticheRosa.php";
 require_once __DIR__ . "/StatisticheVoti.php";
+require_once __DIR__ . "/StatisticheLegaReparti.php";
 
 /** Metriche del catalogo di squadra usate dalla scheda (le altre non servono e non si inviano). */
 const SL_CHIAVI_METRICHE = [
     "fanta_media", "fanta_subiti", "fanta_diff", "fanta_max", "fanta_min",
     "ppp_casa", "ppp_trasferta", "fanta_casa", "fanta_trasferta",
+    // Gol (stesse formule della sezione Gol della Dashboard squadra)
+    "gol_fatti", "gol_subiti", "gol_fatti_tot", "gol_subiti_tot",
+    "clean_sheet", "senza_segnare", "gol_segnato", "gol_subito", "segnato_e_subito",
 ];
 
 /** Partita in forma compatta (prospettiva della squadra). */
@@ -174,7 +183,7 @@ function sl_voti_lega(int $stagione, bool $champ, array $squadre, array $partite
     try {
         $votiR = [];
         foreach ($ids as $id) {
-            foreach (sr_voti_rosa($stagione, $id, $champ, $giornate[$id]) as $v) {
+            foreach (slr_voti_rosa($stagione, $id, $champ, $giornate[$id]) as $v) {
                 $votiR[$id][(int) $v["giornata"]][] = (float) $v["voto"];
             }
         }
@@ -183,6 +192,70 @@ function sl_voti_lega(int $stagione, bool $champ, array $squadre, array $partite
         $out["rosa_non_disponibile"] = $e->getMessage();
     }
     return $out;
+}
+
+/**
+ * Metriche "numero di partite" della sezione Gol: per ogni squadra quante partite hanno
+ * l'evento (clean sheet, senza segnare, ...). Sono la controparte in valore assoluto delle
+ * percentuali del catalogo di squadra (clean_sheet, senza_segnare, gol_segnato, gol_subito,
+ * segnato_e_subito): stessa definizione dell'evento, stesso benchmark (media delle squadre).
+ * Ritorna [metriche, valori, benchmark]; il valore è null per una squadra senza partite.
+ */
+function sl_conteggi_gol(array $partitePerSq, array $idSquadre): array
+{
+    $def = [
+        "n_clean_sheet"      => ["Clean sheet (partite)",              "up",      "Partite senza gol subiti",
+                                 fn($p) => $p["gols"] === 0],
+        "n_senza_segnare"    => ["Partite senza segnare",              "down",    "Partite senza gol segnati",
+                                 fn($p) => $p["golf"] === 0],
+        "n_gol_segnato"      => ["Partite con gol segnato",            "up",      "Partite con almeno un gol segnato",
+                                 fn($p) => $p["golf"] > 0],
+        "n_gol_subito"       => ["Partite con gol subito",             "down",    "Partite con almeno un gol subito",
+                                 fn($p) => $p["gols"] > 0],
+        "n_segnato_e_subito" => ["Partite con gol segnato e subito",   "neutral", "Partite con almeno un gol segnato e uno subito",
+                                 fn($p) => $p["golf"] > 0 && $p["gols"] > 0],
+    ];
+    $metriche = []; $valori = []; $benchmark = [];
+    foreach ($def as $k => [$label, $dir, $descr, $evento]) {
+        $metriche[] = ms_def($k, $label, "Gol", "sum", $dir, "", 0, $descr);
+        $vm = [];
+        foreach ($idSquadre as $id) {
+            $partite = $partitePerSq[$id] ?? [];
+            $vm[$id] = $partite ? (float) count(array_filter($partite, $evento)) : null;
+        }
+        $valori[$k]    = (object) $vm;
+        $benchmark[$k] = ms_benchmark($vm);
+    }
+    return [$metriche, $valori, $benchmark];
+}
+
+/**
+ * Distribuzione dei punteggi finali di tutte le partite della lega.
+ * Ogni partita compare due volte nei dati (una per squadra): si conta una volta sola.
+ * Il punteggio è scritto con il risultato più alto per primo (2-1 vale sia per 2-1 sia per 1-2),
+ * i pareggi come n-n. Per ogni punteggio, per_squadra = quante partite con quel punteggio
+ * ha giocato ciascuna squadra (da cui la UI ricava la più e la meno frequente).
+ */
+function sl_punteggi_lega(array $partitePerSq): array
+{
+    $per = []; $tot = 0;
+    foreach ($partitePerSq as $id => $partite) {
+        foreach ($partite as $p) {
+            $avv = (int) ($p["id_avv"] ?? 0);
+            if ($avv === 0) continue;
+            $alto = max($p["golf"], $p["gols"]);
+            $basso = min($p["golf"], $p["gols"]);
+            $k = $alto . "-" . $basso;
+            if (!isset($per[$k])) $per[$k] = ["golf" => $alto, "gols" => $basso, "pareggio" => $alto === $basso, "n" => 0, "per_squadra" => []];
+            $per[$k]["per_squadra"][(int) $id] = ($per[$k]["per_squadra"][(int) $id] ?? 0) + 1;
+            if ((int) $id < $avv) { $per[$k]["n"]++; $tot++; }   // una volta per partita
+        }
+    }
+    $righe = array_values($per);
+    usort($righe, fn($a, $b) => [$b["n"], $b["golf"] - $b["gols"], $b["golf"]] <=> [$a["n"], $a["golf"] - $a["gols"], $a["golf"]]);
+    foreach ($righe as &$r) $r["per_squadra"] = (object) $r["per_squadra"];
+    unset($r);
+    return ["partite" => $tot, "righe" => $righe];
 }
 
 /**
@@ -209,12 +282,23 @@ function sl_calcola(int $stagione, bool $champ, callable $pub, array $squadre): 
         $compatte[$id] = array_map("sl_partita_compatta", $partitePerSq[$id]);
     }
 
+    // Gol: numero di partite con/senza gol e distribuzione dei punteggi finali della lega
+    $ids = array_map(fn($s) => (int) $s["id"], $squadre);
+    [$mConteggi, $vConteggi, $bConteggi] = sl_conteggi_gol($partitePerSq, $ids);
+    foreach ($mConteggi as $d) {
+        $metriche[] = $d;
+        $valori[$d["key"]]    = $vConteggi[$d["key"]];
+        $benchmark[$d["key"]] = $bConteggi[$d["key"]];
+    }
+
     return [
         "giornate"  => $ms["giornate"],
         "metriche"  => $metriche,
         "valori"    => (object) $valori,
         "benchmark" => (object) $benchmark,
         "voti"      => sl_voti_lega($stagione, $champ, $squadre, $partitePerSq),
+        "punteggi"  => sl_punteggi_lega($partitePerSq),
+        "reparti"   => slr_reparti_lega($stagione, $champ, $squadre, $partitePerSq, $pub),
         "partite"   => (object) $compatte,
     ];
 }

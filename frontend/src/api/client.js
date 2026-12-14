@@ -815,9 +815,17 @@ export const getDashboardLega = (stagione) =>
   get('dashboard_lega.php', { stagione })
 
 // Scheda "Statistiche" della Dashboard lega: fantapunti, voti (per entrambi i filtri giocatori),
-// casa/trasferta e partite di tutte le squadre (forma, matrice dei risultati), per UNA competizione.
+// casa/trasferta, gol (segnati/subiti, partite con/senza gol, distribuzione dei punteggi),
+// reparti (per entrambi i filtri giocatori) e partite di tutte le squadre (forma, matrice dei
+// risultati), per UNA competizione.
 export const getDashboardLegaStatistiche = (stagione, competizione = 'CAMP') =>
   get('dashboard_lega_statistiche.php', { stagione, competizione })
+
+// Dettaglio di UN reparto sull'intera lega (sezione "Reparti" della scheda Statistiche).
+// ruolo: 1 = portieri, 2 = difensori, 3 = centrocampisti, 4 = attaccanti.
+// vista: 'SCHIERATI' (solo chi ha concorso al punteggio) | 'ROSA' (tutta la rosa, schierata o no).
+export const getDashboardLegaReparti = (stagione, ruolo, competizione = 'CAMP', vista = 'SCHIERATI') =>
+  get('dashboard_lega_reparti.php', { stagione, ruolo, competizione, vista })
 
 // Record storici dei giocatori su tutte le stagioni.
 // competizione: 'CAMP' | 'CHAMP'; ruolo: 0 = tutti, 1..4 = reparto.

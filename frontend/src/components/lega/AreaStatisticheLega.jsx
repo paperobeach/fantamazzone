@@ -1,22 +1,27 @@
 // ============================================================
 // Dashboard lega > Statistiche.
 // Sezioni: Risultati (widget Fantapunti, Voti, Forma, Rendimento casa/trasferta,
-// Matrice dei risultati), Gol e Reparti (da dettagliare).
+// Matrice dei risultati), Gol (widget Segnati e subiti, Partite, Distribuzione per punteggio
+// finale: components/lega/GolLega.jsx) e Reparti (widget Portieri, Difensori, Centrocampisti,
+// Attaccanti, con dettaglio apribile: components/lega/RepartiLega.jsx).
 // Formule coerenti con la Dashboard squadra: i valori arrivano da
 // dashboard_lega_statistiche.php, che riusa le metriche di squadra
 // (lib/MetricheSquadra.php) e le statistiche dei voti (lib/StatisticheVoti.php).
 // Per ogni metrica: squadra migliore e peggiore, con lo scarto dalla media di lega
 // (media dei valori delle squadre, come il benchmark della Dashboard squadra).
-// La rotellina (Solo schierati / Intera rosa) vale per il widget Voti.
+// La rotellina (Solo schierati / Intera rosa) vale per il widget Voti e per i widget dei Reparti.
 // ============================================================
 import { useMemo, useState } from 'react'
-import { BarChart3, Star, Flame, Home, Plane, Swords, Target, Shield } from 'lucide-react'
+import { BarChart3, Star, Flame, Home, Plane, Swords } from 'lucide-react'
 import { useFetch } from '../../hooks/useFetch'
 import { getDashboardLegaStatistiche } from '../../api/client'
 import { LoadingState, ErrorState, EmptyState } from '../ui'
 import TeamLogo from '../TeamLogo'
+import { EPS, migliorePeggiore, NomiSquadre, Estremo, CardMigliorePeggiore } from './EstremiLega'
+import SezioneGol from './GolLega'
+import SezioneReparti from './RepartiLega'
 import { Section, Vuoto, BadgeVista, PallinoForma, SEGNO, fmt } from '../dashboard/shared'
-import { fmtVal, fmtDelta, tonoDelta, mappaDef } from '../dashboard/metriche'
+import { fmtVal, mappaDef } from '../dashboard/metriche'
 
 /** Sezioni della barra di navigazione fissa del tab (id = elemento con classe sezione-scroll). */
 export const SEZIONI_STATISTICHE_LEGA = [
@@ -25,109 +30,8 @@ export const SEZIONI_STATISTICHE_LEGA = [
   { id: 'lstat-reparti',   label: 'Reparti' },
 ]
 
-const EPS = 1e-9
 const OPZIONI_FORMA = [3, 5, 10]
 const FORMA_DEFAULT = 5
-
-// ── Calcolo di migliore / peggiore ───────────────────────────
-
-/**
- * Squadre ordinate dalla migliore alla peggiore per una metrica (dir 'down': prima il valore più basso;
- * 'up' e 'neutral': prima il più alto). `spareggio` = mappa id -> valore usato a parità (più alto = meglio).
- */
-function classifica(def, valori, squadre, spareggio = null) {
-  const lista = squadre
-    .map(s => ({ s, v: valori?.[s.id] ?? null, t: spareggio?.[s.id] ?? null }))
-    .filter(x => x.v !== null && x.v !== undefined)
-  const segno = def.dir === 'down' ? 1 : -1
-  lista.sort((a, b) => segno * (a.v - b.v) || (b.t ?? 0) - (a.t ?? 0) || a.s.nome.localeCompare(b.s.nome))
-  return lista
-}
-
-/** Primo (e eventuali pari merito) di una classifica, con lo scarto dalla media di lega. */
-function estremo(lista, def, bench) {
-  if (!lista.length) return null
-  const top = lista[0]
-  const pari = lista.filter(x => Math.abs(x.v - top.v) < EPS && Math.abs((x.t ?? 0) - (top.t ?? 0)) < EPS)
-  const media = bench?.media ?? null
-  return {
-    valore: top.v,
-    squadre: pari.map(x => x.s),
-    delta: media !== null ? top.v - media : null,
-    media,
-    def,
-  }
-}
-
-/** Migliore e peggiore (ultimo della classifica) di una metrica. */
-function migliorePeggiore(def, valori, bench, squadre, { spareggio = null, defPeggiore = null, valoriPeggiore = null, benchPeggiore = null } = {}) {
-  const cl = classifica(def, valori, squadre, spareggio)
-  const best = estremo(cl, def, bench)
-  // Il peggiore può venire da un'altra metrica (es. miglior fantapunteggio = massimo dei massimi,
-  // peggior fantapunteggio = minimo dei minimi)
-  const dW = defPeggiore ?? def
-  const clW = classifica(dW, valoriPeggiore ?? valori, squadre, spareggio).reverse()
-  const worst = estremo(clW, dW, benchPeggiore ?? bench)
-  return { best, worst }
-}
-
-// ── Componenti di presentazione ──────────────────────────────
-
-function NomiSquadre({ squadre }) {
-  const [prima, ...altre] = squadre
-  return (
-    <div className="flex items-center gap-2 min-w-0">
-      <div className="max-w-[3rem] flex-shrink-0"><TeamLogo logo={prima.logo} nome={prima.nome} size="sm" /></div>
-      <div className="min-w-0">
-        <p className="text-sm text-slate-200 font-medium truncate">{prima.nome}</p>
-        {altre.length > 0 && (
-          <p className="text-[10px] text-slate-500 truncate" title={altre.map(a => a.nome).join(', ')}>
-            pari merito: {altre.map(a => a.nome).join(', ')}
-          </p>
-        )}
-      </div>
-    </div>
-  )
-}
-
-/** Un estremo (migliore o peggiore) di una metrica: valore, squadra, scarto dalla media di lega. */
-function Estremo({ etichetta, e, tono = 'text-white', mostraMedia = false }) {
-  if (!e) {
-    return (
-      <div className="min-w-0 space-y-1">
-        <p className="text-[10px] uppercase tracking-widest text-slate-500">{etichetta}</p>
-        <p className="text-sm text-slate-600">–</p>
-      </div>
-    )
-  }
-  return (
-    <div className="min-w-0 space-y-1.5">
-      <p className="text-[10px] uppercase tracking-widest text-slate-500">{etichetta}</p>
-      <p className={`text-display text-2xl font-bold leading-none ${tono}`}>{fmtVal(e.def, e.valore)}</p>
-      <NomiSquadre squadre={e.squadre} />
-      <p className="text-[11px] font-mono text-slate-500">
-        <span className={tonoDelta(e.def, e.delta)}>{fmtDelta(e.def, e.delta)}</span> vs media lega
-        {mostraMedia && e.media !== null && <span className="text-slate-600"> ({fmtVal(e.def, e.media)})</span>}
-      </p>
-    </div>
-  )
-}
-
-/** Card con due estremi affiancati. */
-function CardMigliorePeggiore({ titolo, sub, r, etichette = ['Migliore', 'Peggiore'] }) {
-  return (
-    <div className="rounded-xl bg-pitch-900 border border-white/5 p-3 space-y-3 min-w-0">
-      <div>
-        <p className="text-xs uppercase tracking-widest text-slate-400">{titolo}</p>
-        {sub && <p className="text-[10px] text-slate-600 mt-0.5">{sub}</p>}
-      </div>
-      <div className="grid grid-cols-2 gap-3 divide-x divide-white/5 [&>*:last-child]:pl-3">
-        <Estremo etichetta={etichette[0]} e={r.best} tono="text-green-400" />
-        <Estremo etichetta={etichette[1]} e={r.worst} tono="text-red-400" />
-      </div>
-    </div>
-  )
-}
 
 // ── Widget Fantapunti ────────────────────────────────────────
 
@@ -445,14 +349,6 @@ function SezioneRisultati({ data, vista, vistaAlt, champ }) {
   )
 }
 
-function Segnaposto({ titolo, icona: Icona }) {
-  return (
-    <Section title={titolo} icon={Icona}>
-      <Vuoto>Sezione in corso di definizione.</Vuoto>
-    </Section>
-  )
-}
-
 export default function AreaStatisticheLega({ stagione, competizione, vista = 'ROSA', vistaAlt = null }) {
   const champ = competizione === 'CHAMP'
   const { data, loading, error, refetch } = useFetch(
@@ -476,12 +372,18 @@ export default function AreaStatisticheLega({ stagione, competizione, vista = 'R
 
       <div id="lstat-gol" className="sezione-scroll space-y-3">
         <h2 className="text-xs uppercase tracking-widest text-slate-500">Gol</h2>
-        <Segnaposto titolo="Gol" icona={Target} />
+        {error && !pronto ? <ErrorState message={error} onRetry={refetch} />
+          : !pronto ? <LoadingState label="Calcolo statistiche di lega..." />
+          : nessunaPartita ? <EmptyState label={champ ? 'Nessuna partita di Champions ancora giocata.' : 'Nessuna giornata ancora giocata.'} />
+          : <SezioneGol data={data} champ={champ} />}
       </div>
 
       <div id="lstat-reparti" className="sezione-scroll space-y-3">
         <h2 className="text-xs uppercase tracking-widest text-slate-500">Reparti</h2>
-        <Segnaposto titolo="Reparti" icona={Shield} />
+        {error && !pronto ? <ErrorState message={error} onRetry={refetch} />
+          : !pronto ? <LoadingState label="Calcolo statistiche di lega..." />
+          : nessunaPartita ? <EmptyState label={champ ? 'Nessuna partita di Champions ancora giocata.' : 'Nessuna giornata ancora giocata.'} />
+          : <SezioneReparti data={data} stagione={stagione} competizione={competizione} vista={vista} vistaAlt={vistaAlt} />}
       </div>
     </div>
   )

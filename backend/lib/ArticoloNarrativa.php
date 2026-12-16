@@ -577,11 +577,16 @@ function arn_testo_scontri(array $s, string $nomeA, string $nomeB): string
        . $s["gol_a"] . "-" . $s["gol_b"];
     if ($s["serie"] !== "") $t .= "; " . str_replace(["A ha", "B ha"], [$nomeA . " ha", $nomeB . " ha"], $s["serie"]);
     $ult = [];
-    foreach ($s["ultimi"] as $i) {
-        $ult[] = $i["stagione"] . " g" . $i["giornata"] . " " . ($i["comp"] === "champions" ? "Champions" : "campionato") . " "
-               . $i["ga"] . "-" . $i["gb"] . " (punti " . arn_n($i["pa"], 1) . "-" . arn_n($i["pb"], 1) . ")";
+    foreach ($s["ultimi"] as $k => $i) {
+        $riga = $i["stagione"] . " g" . $i["giornata"] . " " . ($i["comp"] === "champions" ? "Champions" : "campionato") . " "
+              . $i["ga"] . "-" . $i["gb"] . " (punti " . arn_n($i["pa"], 1) . "-" . arn_n($i["pb"], 1) . ")";
+        if ($k === 0) {
+            $esito = $i["ga"] > $i["gb"] ? "vinta da $nomeA" : ($i["ga"] < $i["gb"] ? "vinta da $nomeB" : "finita in pareggio");
+            $riga = "ULTIMA SFIDA TRA LE DUE: " . $riga . " → $esito";
+        }
+        $ult[] = $riga;
     }
-    return $t . "; ultimi: " . implode(" · ", $ult) . " [risultati dal punto di vista di $nomeA]";
+    return $t . "; " . implode(" · ", $ult) . " [risultati dal punto di vista di $nomeA]";
 }
 
 // ------------------------------------------------------------
@@ -617,6 +622,191 @@ function arn_chi(array $p, string $squadra, bool $conCrediti = true): string
     $t = $p["nome"] . " (" . $squadra . ", " . (ARN_RUOLI[$p["ruolo"]] ?? "?");
     if ($conCrediti && $p["crediti"] > 0 && ($p["big"] || $p["crediti"] >= 15)) $t .= ", " . ($p["big"] ? "big " : "") . $p["crediti"] . " crediti";
     return $t . ")";
+}
+
+// ------------------------------------------------------------
+// BONUS / MALUS IMPORTANTI (per l'aggiornamento in corso di giornata)
+// ------------------------------------------------------------
+
+/**
+ * Bonus o malus IMPORTANTI del giocatore, in forma testuale: gol, autogol, rigore sbagliato,
+ * rigore segnato o parato, espulsione. Assist e ammonizioni non contano: stringa vuota se nessuno.
+ */
+function arn_bonus_importanti(array $p): string
+{
+    $b = [];
+    if ($p["reti"] > 0)    $b[] = $p["reti"] > 1 ? $p["reti"] . " gol" : "gol";
+    if ($p["autogol"] > 0) $b[] = "autogol";
+    if ($p["rig_sba"] > 0) $b[] = "rigore sbagliato";
+    if ($p["rig_seg"] > 0) $b[] = "rigore segnato";
+    if ($p["rig_par"] > 0) $b[] = "rigore parato";
+    if ($p["esp"] > 0)     $b[] = "espulso";
+    return implode(", ", $b);
+}
+
+/** Come cambia il margine di punteggio tra due squadre (prima → dopo uno slot di Serie A). */
+function arn_effetto_margine(float $prima, float $dopo, string $nomeA, string $nomeB): string
+{
+    $sp = $prima > 0 ? 1 : ($prima < 0 ? -1 : 0);
+    $sd = $dopo > 0 ? 1 : ($dopo < 0 ? -1 : 0);
+    $nome = fn(int $sg) => $sg > 0 ? $nomeA : $nomeB;
+    if ($sp === 0 && $sd === 0) return "resta la parità";
+    if ($sp === 0) return $nome($sd) . " passa in vantaggio (+" . arn_n(abs($dopo), 1) . ")";
+    if ($sd === 0) return "{$nome($sp)} perde il vantaggio: parità";
+    if ($sp !== $sd) return "★SORPASSO: passa avanti " . $nome($sd) . " (+" . arn_n(abs($dopo), 1) . ")";
+    $v = $nome($sd);
+    if (abs($dopo) > abs($prima)) return "$v allunga (da +" . arn_n(abs($prima), 1) . " a +" . arn_n(abs($dopo), 1) . ")";
+    if (abs($dopo) < abs($prima)) return "$v vede ridursi il vantaggio (da +" . arn_n(abs($prima), 1) . " a +" . arn_n(abs($dopo), 1) . ")";
+    return "$v resta avanti di " . arn_n(abs($dopo), 1);
+}
+
+// ------------------------------------------------------------
+// APERTURA: FORMAZIONI E STATO DELLE SQUADRE
+// ------------------------------------------------------------
+
+/** Modulo "D-C-A" dagli 11 titolari (maglie 1-11) di una formazione; null se non è determinabile. */
+function arn_modulo_da_form(array $form): ?string
+{
+    $n = [1 => 0, 2 => 0, 3 => 0, 4 => 0];
+    foreach ($form as $f) {
+        if ((int) $f["maglia"] < 1 || (int) $f["maglia"] > 11) continue;
+        $r = (int) $f["ruolo"];
+        if (isset($n[$r])) $n[$r]++;
+    }
+    if (array_sum($n) !== 11 || $n[1] !== 1) return null;
+    return $n[2] . "-" . $n[3] . "-" . $n[4];
+}
+
+/**
+ * Moduli schierati in campionato dalle squadre nelle giornate PRECEDENTI della stagione.
+ * Ritorna id_squadra => ["tot" => giornate con formazione valida, "moduli" => [modulo => volte]] (moduli in ordine decrescente).
+ */
+function arn_moduli_storico(int $stagione, int $giornata, array $ids): array
+{
+    $ids = array_values(array_unique(array_filter(array_map("intval", $ids), fn($i) => $i > 0)));
+    $out = [];
+    foreach ($ids as $i) $out[$i] = ["tot" => 0, "moduli" => []];
+    if (!$ids || $giornata <= 1) return $out;
+    foreach (query_all("SELECT f.ID_SQUADRA AS id, f.GIORNATA AS g,
+                               SUM(a.ruolo = 1) AS p, SUM(a.ruolo = 2) AS d, SUM(a.ruolo = 3) AS c, SUM(a.ruolo = 4) AS att
+                        FROM NEW_FORMAZIONI f
+                        JOIN " . rs_sql_anagrafica($stagione) . " a ON a.id = f.ID_GIOCATORE AND a.stagione = f.STAGIONE
+                        WHERE f.STAGIONE = $stagione AND f.GIORNATA < $giornata AND f.MAGLIA BETWEEN 1 AND 11
+                          AND f.ID_SQUADRA IN (" . implode(",", $ids) . ")
+                        GROUP BY f.ID_SQUADRA, f.GIORNATA") as $r) {
+        if ((int) $r["p"] !== 1 || (int) $r["p"] + (int) $r["d"] + (int) $r["c"] + (int) $r["att"] !== 11) continue;
+        $m = (int) $r["d"] . "-" . (int) $r["c"] . "-" . (int) $r["att"];
+        $i = (int) $r["id"];
+        $out[$i]["tot"]++;
+        $out[$i]["moduli"][$m] = ($out[$i]["moduli"][$m] ?? 0) + 1;
+    }
+    foreach ($out as $i => $o) {
+        uksort($out[$i]["moduli"], fn($x, $y) => ($o["moduli"][$y] <=> $o["moduli"][$x]) ?: strcmp($x, $y));
+    }
+    return $out;
+}
+
+/** Descrizione del modulo schierato rispetto alle abitudini della squadra nella stagione. */
+function arn_testo_modulo(?string $modulo, array $storico): string
+{
+    if ($modulo === null) return "modulo non determinabile dai dati";
+    $tot = (int) ($storico["tot"] ?? 0);
+    $mod = $storico["moduli"] ?? [];
+    if ($tot === 0) return "modulo $modulo (nessuna formazione precedente in stagione: non si può dire se sia abituale)";
+    $volte = (int) ($mod[$modulo] ?? 0);
+    $abituale = array_key_first($mod);
+    $volteAb = (int) ($mod[$abituale] ?? 0);
+    $quota = max(0.3, min(0.9, (float) art_cfg("modulo_abituale_quota", 0.5)));
+    $campione = $tot < 3 ? " (campione ridotto: solo $tot giornate precedenti)" : "";
+    if ($volte > 0 && $volte / $tot >= $quota) {
+        return "modulo $modulo: È IL SUO MODULO ABITUALE (usato $volte volte su $tot giornate precedenti)$campione";
+    }
+    if ($volte === 0) {
+        return "modulo $modulo: NOVITÀ, mai usato nelle $tot giornate precedenti (di solito $abituale, $volteAb volte su $tot)$campione";
+    }
+    if ($abituale === $modulo) {
+        return "modulo $modulo: tra i suoi più usati ($volte volte su $tot giornate precedenti, nessun altro modulo fa meglio)$campione";
+    }
+    return "modulo $modulo: NON È L'ABITUALE, usato solo $volte volte su $tot giornate precedenti (di solito $abituale, $volteAb volte su $tot)$campione";
+}
+
+/**
+ * Giocatori di rilievo ("big", crediti alti per il ruolo) della rosa NON schierati tra gli 11 titolari:
+ * in panchina oppure fuori dalla distinta. Ordinati per crediti. La causa dell'assenza non è nei dati.
+ * $form = formazione della squadra (righe di pd_carica_formazione), $ctx = contesto delle schede.
+ */
+function arn_assenti_apertura(array $ctx, int $idSq, array $form, int $max): array
+{
+    if ($max <= 0) return [];
+    $info = $ctx["info"];
+    $stagione = (int) $ctx["stagione"]; $giornata = (int) $ctx["giornata"];
+    $maglia = [];
+    foreach ($form as $f) $maglia[(int) $f["id_giocatore"]] = (int) $f["maglia"];
+    $cand = [];
+    foreach (rs_rosa_squadra($stagione, $idSq) as $gid => $periodi) {
+        $gid = (int) $gid;
+        if (!rs_in_rosa($periodi, $giornata)) continue;
+        $m = $maglia[$gid] ?? 0;
+        if ($m >= 1 && $m <= 11) continue;                       // titolare: non è un assente
+        $ruolo = (int) ($info["ruolo"][$gid] ?? 0);
+        if (!arn_big($info, $gid, $ruolo)) continue;
+        $cand[$gid] = ["id" => $gid, "ruolo" => $ruolo, "crediti" => (int) $info["crediti"][$gid],
+                       "stato" => $m > 11 ? "in panchina" : "fuori dalla distinta"];
+    }
+    if (!$cand) return [];
+    uasort($cand, fn($x, $y) => [$y["crediti"], $x["id"]] <=> [$x["crediti"], $y["id"]]);
+    $cand = array_slice($cand, 0, $max, true);
+    $nomi = arn_nomi_giocatori($stagione, array_keys($cand));
+    foreach ($cand as $gid => &$c) {
+        $c["nome"] = $nomi[$gid]["nome"] ?? ("giocatore $gid");
+        $v = $ctx["vsa"][$gid] ?? null;
+        $c["serie_a"] = $v === null ? "non è sceso in campo in Serie A"
+            : ("in Serie A ha giocato" . ($v["voto"] !== null ? " (voto " . arn_n((float) $v["voto"], 1) . ")" : " (entrato senza voto)"));
+    }
+    unset($c);
+    return array_values($cand);
+}
+
+/**
+ * Stato di una squadra alla vigilia della giornata (solo campionato): posizione e punti, distanza dalla vetta,
+ * ultimo risultato, ultime partite e stato di forma. $ctx["ris"] = righe di NEW_RISULTATI fino alla giornata.
+ */
+function arn_stato_vigilia(array $ctx, int $id): string
+{
+    $giornata = (int) $ctx["giornata"];
+    $nomi = $ctx["sq"];
+    $mie = array_values(array_filter($ctx["ris"], fn($r) => (int) $r["id_squadra"] === $id && (int) $r["giornata"] < $giornata));
+    if (!$mie) return "esordio in campionato (nessuna giornata precedente: niente classifica, forma o ultimo risultato)";
+
+    $pos = $ctx["pos_prima"][$id] ?? null;
+    $pt  = (int) ($ctx["pt_prima"][$id] ?? 0);
+    $capo = $ctx["pt_prima"] ? max($ctx["pt_prima"]) : 0;
+    $n = count($ctx["pos_prima"]);
+    $t = $pos !== null ? "in classifica alla vigilia {$pos}° su {$n} con {$pt} pt" : "classifica alla vigilia n/d";
+    if ($pos === 1) $t .= " (capolista)";
+    elseif ($pos !== null && $capo > $pt) $t .= " (a " . ($capo - $pt) . " dalla vetta)";
+    if ($pos !== null && $n > 1 && $pos === $n) $t .= " (ultima)";
+
+    $u = end($mie);
+    $segno = $u["segno"] === "V" ? "vittoria" : ($u["segno"] === "P" ? "sconfitta" : ($u["segno"] === "N" ? "pareggio" : "esito n/d"));
+    $t .= "; ultimo risultato in campionato (g" . (int) $u["giornata"] . "): $segno " . (int) $u["golf"] . "-" . (int) $u["gols"]
+        . " con " . ($nomi[(int) $u["id_squadra_a"]]["nome"] ?? "avversaria") . " (punti " . arn_n((float) $u["ftotale"], 1) . "-" . arn_n((float) $u["ftotale_a"], 1) . ")";
+
+    $nUlt = max(3, (int) art_cfg("forma_ultime", 5));
+    $ult = array_slice($mie, -$nUlt);
+    $sigle = array_map(fn($r) => $r["segno"] ?: "?", $ult);
+    $punti = array_sum(array_map(fn($r) => (int) $r["punti"], $ult));
+    $max = count($ult) * 3;
+    $q = $max > 0 ? $punti / $max : 0;
+    $stato = count($ult) < 3 ? "campione troppo breve per parlare di forma"
+           : ($q >= 0.8 ? "in grande forma" : ($q >= 0.6 ? "in buona forma" : ($q >= 0.4 ? "forma altalenante" : ($q >= 0.2 ? "in difficoltà" : "in crisi nera"))));
+    $t .= "; forma nelle ultime " . count($ult) . " (dalla più vecchia): " . implode("-", $sigle) . " = $punti pt su $max → $stato";
+
+    $mediaTutte = array_sum(array_map(fn($r) => (float) $r["ftotale"], $mie)) / count($mie);
+    $ult3 = array_slice($mie, -3);
+    $media3 = array_sum(array_map(fn($r) => (float) $r["ftotale"], $ult3)) / count($ult3);
+    $t .= "; punteggio medio stagionale " . arn_n($mediaTutte, 1) . ", ultime " . count($ult3) . " giornate " . arn_n($media3, 1);
+    return $t;
 }
 
 // ------------------------------------------------------------
@@ -1085,59 +1275,63 @@ function arn_scheda($conn, array $inc, string $etichetta, array $ctx, int $dett)
     $modA = (float) $inc["fa"] - $sommaA;
     $modB = (float) $inc["fb"] - $sommaB;
 
-    // segno del vantaggio dopo ogni slot e sorpassi
-    $cumA = $cumB = 0.0; $segnoPrec = 0; $sorpassi = 0; $ultimoSorpasso = null;
-    $righeSeq = [];
+    // margine dopo ogni slot, sorpassi e bonus/malus IMPORTANTI (gol, autogol, rigori, espulsioni)
+    $cumA = $cumB = 0.0; $segnoPrec = 0; $sorpassi = 0; $ultimoSorpasso = null; $diffPrec = 0.0;
     foreach ($slotsOrd as $k => &$s) {
         $cumA += $s["tot"][$idA]; $cumB += $s["tot"][$idB];
         $diff = round($cumA - $cumB, 2);
         $segno = $diff > 0 ? 1 : ($diff < 0 ? -1 : 0);
-        $s["cumA"] = $cumA; $s["cumB"] = $cumB; $s["diff"] = $diff;
+        $s["cumA"] = $cumA; $s["cumB"] = $cumB; $s["diff"] = $diff; $s["prima"] = $diffPrec;
         $s["sorpasso"] = $segnoPrec !== 0 && $segno !== 0 && $segno !== $segnoPrec;
         if ($s["sorpasso"]) { $sorpassi++; $ultimoSorpasso = $s["label"] . " " . $s["partita"]; }
         if ($segno !== 0) $segnoPrec = $segno;
+        $diffPrec = $diff;
+        $s["imp"] = [$idA => [], $idB => []];
+        $s["n_imp"] = 0;
+        foreach ([$idA, $idB] as $id) {
+            foreach ($s["ev"][$id] as $p) {
+                if (arn_bonus_importanti($p) !== "") { $s["imp"][$id][] = $p; $s["n_imp"]++; }
+            }
+        }
     }
     unset($s);
 
-    // limite di slot mostrati: tengo i più "ricchi" (e sempre primo, ultimo e quelli con sorpasso)
+    // Aggiornamento: mostro SOLO i momenti con un bonus/malus importante (o con un sorpasso)
     $maxSlot = $dett >= 2 ? max(3, (int) art_cfg("sequenza_max_slot", 8)) : max(2, (int) art_cfg("sequenza_max_slot_compatta", 4));
-    $chiavi = array_keys($slotsOrd);
-    if (count($chiavi) > $maxSlot) {
-        $obbl = [$chiavi[0] => true, $chiavi[count($chiavi) - 1] => true];
-        foreach ($slotsOrd as $k => $s) if ($s["sorpasso"]) $obbl[$k] = true;
-        $altri = array_diff($chiavi, array_keys($obbl));
-        usort($altri, fn($x, $y) => $slotsOrd[$y]["impatto"] <=> $slotsOrd[$x]["impatto"]);
+    $nImpTot = 0;
+    $mostrati = [];
+    foreach ($slotsOrd as $k => $s) {
+        $nImpTot += $s["n_imp"];
+        if ($s["n_imp"] > 0 || $s["sorpasso"]) $mostrati[$k] = $s;
+    }
+    if (count($mostrati) > $maxSlot) {
+        $obbl = [];
+        foreach ($mostrati as $k => $s) if ($s["sorpasso"]) $obbl[$k] = true;
+        $altri = array_diff(array_keys($mostrati), array_keys($obbl));
+        usort($altri, fn($x, $y) => [$mostrati[$y]["n_imp"], $mostrati[$y]["impatto"]] <=> [$mostrati[$x]["n_imp"], $mostrati[$x]["impatto"]]);
         $tieni = $obbl + array_flip(array_slice($altri, 0, max(0, $maxSlot - count($obbl))));
-        $slotsOrd = array_intersect_key($slotsOrd, $tieni);
+        $mostrati = array_intersect_key($mostrati, $tieni);
     }
 
-    $maxEv = $dett >= 2 ? 3 : 2;
-    foreach ($slotsOrd as $s) {
+    $righeSeq = [];
+    foreach ($mostrati as $s) {
         $ev = [];
         foreach ([$idA, $idB] as $id) {
-            $lista = $s["ev"][$id];
-            usort($lista, function ($x, $y) {
-                // prima i fatti notevoli (subentri, big, bonus), poi per distanza dalla sufficienza
-                $px = ($x["subentrato"] ? 3 : 0) + ($x["big"] ? 1 : 0) + abs($x["totale"] - 6);
-                $py = ($y["subentrato"] ? 3 : 0) + ($y["big"] ? 1 : 0) + abs($y["totale"] - 6);
-                return $py <=> $px;
-            });
-            foreach (array_slice($lista, 0, $maxEv) as $p) {
-                if (abs($p["totale"] - 6) < 1 && !$p["subentrato"] && !$p["big"] && arn_bonus_testo($p) === "") continue;
-                $t = $p["nome"] . " (" . $nomi[$id] . ($p["ufficio"] ? ", riserva d'ufficio" : "") . ($p["big"] ? ", big " . $p["crediti"] . " cr" : "") . ") " . arn_n($p["totale"]);
-                $b = arn_bonus_testo($p);
-                if ($p["subentrato"]) $b = "subentrato" . ($p["sostituisce"] ? " a " . $p["sostituisce"] : "") . ($b !== "" ? ", " . $b : "");
-                if ($b !== "") $t .= " [" . $b . "]";
+            foreach (array_slice($s["imp"][$id], 0, 4) as $p) {
+                $t = $p["nome"] . " (" . $nomi[$id] . ($p["ufficio"] ? ", riserva d'ufficio" : "") . ($p["big"] ? ", big " . $p["crediti"] . " cr" : "") . ") "
+                   . arn_bonus_importanti($p) . ", fantavoto " . arn_n($p["totale"]);
+                if (!$p["ufficio"] && abs($p["totale"] - $p["voto"]) > 0.001) $t .= " (voto " . arn_n($p["voto"]) . ", bonus/malus netti " . ($p["totale"] - $p["voto"] > 0 ? "+" : "") . arn_n($p["totale"] - $p["voto"]) . ")";
+                if ($p["subentrato"]) $t .= ", subentrato" . ($p["sostituisce"] ? " a " . $p["sostituisce"] : "");
                 $ev[] = $t;
             }
         }
-        $riga = "  - " . $s["label"] . ($s["partita"] !== "" ? " " . $s["partita"] : "") . " → parziale " . $nomeA . " " . arn_n($s["cumA"], 1)
-              . " - " . $nomeB . " " . arn_n($s["cumB"], 1)
-              . ($s["diff"] != 0 ? " (avanti " . ($s["diff"] > 0 ? $nomeA : $nomeB) . " di " . arn_n(abs($s["diff"]), 1) . ")" : " (parità)")
-              . ($s["sorpasso"] ? " ★SORPASSO" : "");
-        if ($ev) $riga .= " | " . implode("; ", $ev);
+        $riga = "  - " . $s["label"] . ($s["partita"] !== "" ? " " . $s["partita"] : "") . " → "
+              . ($ev ? implode("; ", $ev) : "nessun bonus/malus importante: il margine cambia per i soli voti")
+              . " | margine: " . arn_effetto_margine((float) $s["prima"], (float) $s["diff"], $nomeA, $nomeB)
+              . " (parziale " . $nomeA . " " . arn_n($s["cumA"], 1) . " - " . $nomeB . " " . arn_n($s["cumB"], 1) . ")";
         $righeSeq[] = $riga;
     }
+    $slotsOrd = $mostrati;
 
     // ---- fatti di fortuna / sfortuna ----
     $soglFlop = (float) art_cfg("soglia_big_flop", 5.5);
@@ -1215,8 +1409,32 @@ function arn_scheda($conn, array $inc, string $etichetta, array $ctx, int $dett)
             . ": " . $nomeA . " [" . ($ctx["sq"][$idA]["allenatore"] ?? "") . "] - " . $nomeB . " [" . ($ctx["sq"][$idB]["allenatore"] ?? "") . "]"
             . " | finale " . arn_n($inc["fa"], 1) . " - " . arn_n($inc["fb"], 1) . ", gol " . (int) $inc["ga"] . "-" . (int) $inc["gb"];
     $t = $intest . "\n";
+
+    // APERTURA 1: formazioni schierate (modulo, abituale o no) e assenti di rilievo
+    $maxApe = max(0, (int) art_cfg("assenti_apertura_max", 3));
+    $nModuli = 0; $nAssAp = 0;
+    $t .= "  APERTURA — FORMAZIONI SCHIERATE (modulo e assenti di rilievo):\n";
+    foreach ([$idA, $idB] as $id) {
+        if (empty($form[$id])) { $t .= "    " . $nomi[$id] . ": formazione non disponibile nei dati\n"; continue; }
+        $modulo = arn_modulo_da_form($form[$id]);
+        if ($modulo !== null) $nModuli++;
+        $riga = "    " . $nomi[$id] . ": " . arn_testo_modulo($modulo, $ctx["moduli"][$id] ?? []);
+        $ap = arn_assenti_apertura($ctx, $id, $form[$id], $maxApe);
+        if ($ap) {
+            $nAssAp += count($ap);
+            $riga .= "; assenti di rilievo (non tra i titolari, causa non indicata nei dati: non attribuire infortunio o squalifica): ";
+            $riga .= implode(", ", array_map(fn($c) => $c["nome"] . " (" . (ARN_RUOLI[$c["ruolo"]] ?? "?") . ", " . $c["crediti"] . " crediti, " . $c["stato"] . "; " . $c["serie_a"] . ")", $ap));
+        } else {
+            $riga .= "; nessun giocatore di rilievo lasciato fuori dai titolari";
+        }
+        $t .= $riga . "\n";
+    }
+    // APERTURA 2: stato delle squadre alla vigilia (classifica, ultimo risultato, forma)
+    $t .= "  APERTURA — STATO DELLE SQUADRE ALLA VIGILIA (campionato):\n";
+    foreach ([$idA, $idB] as $id) $t .= "    " . $nomi[$id] . ": " . arn_stato_vigilia($ctx, $id) . "\n";
+
     $sc = arn_scontri($conn, $stagione, $giornata, $idA, $idB, $ctx["sq"]);
-    $t .= "  Scontri diretti: " . arn_testo_scontri($sc, $nomeA, $nomeB) . "\n";
+    $t .= "  APERTURA — ULTIMA SFIDA E STORICO: " . arn_testo_scontri($sc, $nomeA, $nomeB) . "\n";
     foreach ($ctx["collegati"][$etichetta] ?? [] as $riga) $t .= "  " . $riga . "\n";
     $crA = $crB = 0;
     foreach (($form[$idA] ?? []) as $f) if ($f["maglia"] >= 1 && $f["maglia"] <= 11) $crA += (int) ($info["crediti"][$f["id_giocatore"]] ?? 0);
@@ -1231,9 +1449,13 @@ function arn_scheda($conn, array $inc, string $etichetta, array $ctx, int $dett)
             $t .= "  Situazioni limite di conversione (facoltative: se commenti fortuna o sfortuna sui gol, appoggiati solo a queste):\n" . implode("\n", $cal["segnalazioni"]) . "\n";
         }
     }
-    if ($dett >= 1 && $righeSeq) {
-        $t .= "  Sequenza in ordine di calendario di Serie A (parziali = somma dei fantavoti dei giocatori; i modificatori di squadra non sono inclusi):\n";
-        $t .= implode("\n", $righeSeq) . "\n";
+    if ($dett >= 1) {
+        if ($righeSeq) {
+            $t .= "  Aggiornamento in ordine di calendario di Serie A: solo i momenti con un bonus o malus importante (gol, autogol, rigori, espulsioni) o con un sorpasso. I parziali sono somme di fantavoti dei giocatori; i modificatori di squadra non sono inclusi:\n";
+            $t .= implode("\n", $righeSeq) . "\n";
+        } else {
+            $t .= "  Aggiornamento in ordine di calendario di Serie A: nessun bonus o malus importante (gol, autogol, rigori, espulsioni) tra i giocatori che contano per il punteggio: niente da segnalare sui voti dei singoli.\n";
+        }
         $t .= "  Fine: modificatori di squadra $nomeA " . arn_n($modA, 1) . ", $nomeB " . arn_n($modB, 1) . " → finale " . arn_n($inc["fa"], 1) . " - " . arn_n($inc["fb"], 1);
         $t .= $sorpassi > 0 ? "; sorpassi durante la giornata: $sorpassi (ultimo: $ultimoSorpasso)\n" : "; nessun sorpasso: sempre davanti la stessa squadra\n";
     }
@@ -1241,6 +1463,7 @@ function arn_scheda($conn, array $inc, string $etichetta, array $ctx, int $dett)
 
     return ["testo" => rtrim($t), "fatti" => $fatti, "n_slot" => count($slotsOrd), "n_subentri" => $nSub,
             "n_big_flop" => $nFlop, "n_assenti" => $nAss, "storico" => $sc ? 1 : 0, "sorpassi" => $sorpassi,
+            "n_moduli" => $nModuli, "n_assenti_apertura" => $nAssAp, "n_bonus_importanti" => $nImpTot,
             "n_fasce_limite" => $cal ? count($cal["fatti"]) : 0, "fasce_incoerente" => ($cal && $cal["incoerente"]) ? 1 : 0];
 }
 
@@ -1415,7 +1638,8 @@ function arn_costruisci($conn, int $stagione, int $giornata, array $incontri, ar
             "episodi" => [], "errori" => [],
             "stat" => ["schede" => 0, "slot" => 0, "subentri" => 0, "big_flop" => 0, "assenti" => 0, "scontri_con_storico" => 0,
                        "memoria_articoli" => 0, "memoria_giornate" => [], "tormentoni_proposti" => 0, "episodi_in_pausa" => 0,
-                       "fasce_limite" => 0, "fasce_incoerenti" => 0]];
+                       "fasce_limite" => 0, "fasce_incoerenti" => 0,
+                       "moduli" => 0, "assenti_apertura" => 0, "bonus_importanti" => 0]];
     $seed = "S$stagione-G$giornata";
 
     // etichette delle partite, nello stesso ordine delle pagine dell'edizione
@@ -1477,7 +1701,22 @@ function arn_costruisci($conn, int $stagione, int $giornata, array $incontri, ar
             "g_serie_a" => arn_giornata_serie_a($stagione, $giornata),
             "collegati" => $prof["collegati"],
             "fasce" => null,
+            "ris" => [], "pos_prima" => [], "pt_prima" => [], "moduli" => [],
         ];
+        // dati per l'apertura delle schede: classifica alla vigilia e moduli usati in precedenza
+        try {
+            $ctx["ris"] = query_all("SELECT giornata, id_squadra, id_squadra_a, ftotale, ftotale_a, golf, gols, punti, segno
+                                     FROM NEW_RISULTATI
+                                     WHERE stagione = $stagione AND giornata <= $giornata
+                                     ORDER BY giornata, id_squadra");
+            [$ctx["pos_prima"], $ctx["pt_prima"]] = arn_classifica_a($ctx["ris"], $giornata - 1);
+            $idsMod = [];
+            foreach ($incontri as $inc) { $idsMod[] = (int) $inc["id_a"]; $idsMod[] = (int) $inc["id_b"]; }
+            $ctx["moduli"] = arn_moduli_storico($stagione, $giornata, $idsMod);
+        } catch (Throwable $e) {
+            $out["errori"]["apertura"] = $e->getMessage();
+            error_log("ArticoloNarrativa/apertura: " . $e->getMessage());
+        }
         try {
             $ctx["fasce"] = arn_fasce_config($stagione);
             if ($ctx["fasce"] !== null) $out["scala"] = arn_testo_scala($ctx["fasce"]);
@@ -1486,7 +1725,7 @@ function arn_costruisci($conn, int $stagione, int $giornata, array $incontri, ar
             error_log("ArticoloNarrativa/fasce: " . $e->getMessage());
         }
         $ctx["slots"] = arn_slots($stagione, $ctx["g_serie_a"]);
-        $maxCar = max(2000, (int) art_cfg("max_caratteri_schede", 14000));
+        $maxCar = max(2000, (int) art_cfg("max_caratteri_schede", 18000));
         $testo = "";
         $schede = [];
         foreach ([2, 1, 0] as $dett) {
@@ -1503,6 +1742,9 @@ function arn_costruisci($conn, int $stagione, int $giornata, array $incontri, ar
             $out["stat"]["big_flop"] += $s["n_big_flop"];
             $out["stat"]["assenti"] += $s["n_assenti"];
             $out["stat"]["scontri_con_storico"] += $s["storico"];
+            $out["stat"]["moduli"] += $s["n_moduli"];
+            $out["stat"]["assenti_apertura"] += $s["n_assenti_apertura"];
+            $out["stat"]["bonus_importanti"] += $s["n_bonus_importanti"];
             $out["stat"]["fasce_limite"] += $s["n_fasce_limite"];
             $out["stat"]["fasce_incoerenti"] += $s["fasce_incoerente"];
         }

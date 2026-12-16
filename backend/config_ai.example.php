@@ -45,16 +45,16 @@ return [
     // Articoli AI di commento alla giornata (tutti i valori sono opzionali:
     // se mancano valgono i default indicati).
     "articolo" => [
-        // Lunghezza indicativa dell'articolo, in parole (default 500)
-        "parole_target" => 500,
+        // Lunghezza indicativa dell'articolo, in parole (default 700)
+        "parole_target" => 700,
         // Tetto di token di output: è il limite che rende garantito il
-        // "costo massimo" mostrato nell'anteprima (default 1800). Se gli
+        // "costo massimo" mostrato nell'anteprima (default 2400). Se gli
         // articoli risultano troncati, alzalo (es. 3000) e porta di
         // conseguenza anche "token_output_tipico".
-        "max_token" => 1800,
-        // Token di output ipotizzati per il "costo tipico" (default 1100):
+        "max_token" => 2400,
+        // Token di output ipotizzati per il "costo tipico" (default 1500):
         // tienilo vicino alla lunghezza reale degli articoli generati
-        "token_output_tipico" => 1100,
+        "token_output_tipico" => 1500,
         // Quanti episodi storici della lega richiamare al massimo (default 3)
         "max_episodi" => 3,
         // --- Narrazione dal DB (lib/ArticoloNarrativa.php): tutti i parametri sono facoltativi ---
@@ -86,9 +86,13 @@ return [
         "soglia_big_top" => 8.5,
         // Assenti illustri (costosi non schierati) per squadra, e momenti della sequenza mostrati per partita
         "assenti_illustri_max" => 2,
+        // Apertura delle partite: assenti di rilievo (big non titolari) citati per squadra e quota minima di
+        // giornate con lo stesso modulo perché sia considerato "abituale" (0.3-0.9, default 0.5)
+        "assenti_apertura_max" => 3,
+        "modulo_abituale_quota" => 0.5,
         "sequenza_max_slot" => 8,
         // Tetto di caratteri delle schede partita: oltre, la sequenza viene compattata
-        "max_caratteri_schede" => 14000,
+        "max_caratteri_schede" => 18000,
         // Tetto di spesa mensile in USD sugli articoli generati; 0 = nessun tetto
         "tetto_mensile_usd" => 0,
         // Euro per 1 USD, solo per mostrare anche l'importo in euro (null = non mostrare)
@@ -125,12 +129,12 @@ return [
 
         // ── Edizione sfogliabile ──────────────────────────────────
         // Lunghezza target (parole) di ogni pagina partita e del commento finale.
-        "parole_per_pagina" => 100,
+        "parole_per_pagina" => 140,
         "parole_commento"   => 200,
         // Limite di token di output = base + pagine × token_per_pagina + commento
         // + fantallenatori × token_per_pagella, con tetto max_token_edizione.
         "token_base_edizione" => 450,
-        "token_per_pagina"    => 300,
+        "token_per_pagina"    => 420,
         "token_commento"      => 450,
         "token_per_pagella"   => 45,
         "max_token_edizione"  => 8000,

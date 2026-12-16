@@ -741,7 +741,12 @@ function art_system_prompt(int $paroleTarget, array $o): string
     $regole[] = "L'ironia deve essere affettuosa. Puoi prendere in giro prestazioni, scelte di formazione, tormentoni e rivalità forniti. Mai insulti né battute su salute, aspetto fisico, famiglia, origini, religione, politica o altri aspetti privati o sensibili.";
     $regole[] = "Le citazioni inventate sono ammesse solo se palesemente comiche e attribuite ai fantallenatori della lega.";
     if (!empty($o["con_schede"])) {
-        $regole[] = "Nel messaggio ci sono le SCHEDE PARTITA, costruite dal DB: scontri diretti, SEQUENZA in ordine di calendario di Serie A (parziali, sorpassi) e fatti di fortuna e sfortuna. Racconta ogni partita seguendo la sequenza: chi è partito avanti, quando c'è stato il sorpasso, quale partita di Serie A l'ha deciso (il sabato sera, il pomeriggio, il posticipo). I parziali sono somme di fantavoti SENZA i modificatori di squadra: non presentarli come punteggio finale e non contraddire mai il finale." . ($edizione ? " La scheda «PARTITA n» alimenta la pagina «@@ PARTITA n»; il RIEPILOGO DEI FATTI alimenta la pagina COMMENTO." : "");
+        $regole[] = "Nel messaggio ci sono le SCHEDE PARTITA, costruite dal DB: blocchi di APERTURA (formazioni, stato delle squadre, ultima sfida e storico), scontri diretti, aggiornamento in ordine di calendario di Serie A (parziali, sorpassi) e fatti di fortuna e sfortuna. I parziali sono somme di fantavoti SENZA i modificatori di squadra: non presentarli come punteggio finale e non contraddire mai il finale." . ($edizione ? " La scheda «PARTITA n» alimenta la pagina «@@ PARTITA n»; il RIEPILOGO DEI FATTI alimenta la pagina COMMENTO." : "");
+        $regole[] = ($edizione
+            ? "APERTURA: ogni pagina di partita si APRE con il quadro della vigilia, in poche righe e in questo ordine. (1) Le due formazioni: modulo schierato da ciascuna squadra e se è il suo modulo abituale o una novità (usa solo ciò che dicono i dati sull'abitudine), più i giocatori di rilievo assenti elencati tra gli «assenti di rilievo». (2) Lo stato delle due squadre: posizione in classifica alla vigilia, ultimo risultato in campionato, stato di forma, ultima sfida tra le due e storico degli incontri. Solo dopo racconti la partita."
+            : "APERTURA: l'articolo si APRE con il quadro della vigilia, in poche righe, riferito alla partita (o alle due o tre partite) più significativa per classifica, modulo insolito o assenze illustri; per le altre partite richiama questi dati quando le racconti, solo se notevoli. Il quadro comprende: (1) le due formazioni: modulo schierato da ciascuna squadra e se è il suo modulo abituale o una novità (usa solo ciò che dicono i dati sull'abitudine), più i giocatori di rilievo assenti elencati tra gli «assenti di rilievo»; (2) lo stato delle due squadre: posizione in classifica alla vigilia, ultimo risultato in campionato, stato di forma, ultima sfida tra le due e storico degli incontri.")
+            . " Se una voce non è nei dati (prima giornata, nessuno storico, campione di moduli ridotto) saltala o dillo senza inventare. Per gli assenti di rilievo non attribuire mai la causa (infortunio, squalifica, scelta tecnica): è solo «non schierato».";
+        $regole[] = "AGGIORNAMENTO SUI VOTI: nel corso del racconto segui l'ordine delle partite di calendario di Serie A, ma commenta i voti dei giocatori SOLO quando c'è un bonus o malus importante (gol, autogol, rigore sbagliato, rigore segnato o parato, espulsione) e per l'effetto che ha sul punteggio: chi passa in vantaggio, chi recupera, chi allunga, chi subisce il sorpasso (usa le righe di «Aggiornamento in ordine di calendario di Serie A» della scheda). Non commentare i fantavoti di giocatori senza uno di questi eventi, né assist o ammonizioni, e non fare la cronaca di ogni slot di Serie A.";
         $regole[] = "Per ogni partita scegli UN fatto sorprendente tra quelli delle schede (colpo di fortuna o di sfortuna, big che non rende, big titolare senza voto, assente illustre che ha giocato bene, sorpasso all'ultima partita) e fanne il perno comico del racconto con iperboli e paragoni: l'ironia nasce dai dati, e più il fatto è piccolo e capovolge l'esito, più va ingigantito. Il resto della partita è cronaca asciutta: alterna cronaca e comicità, non scherzare su tutto. Se una partita non ha fatti sorprendenti, raccontala in modo sobrio.";
         $regole[] = "Fortuna e sfortuna: una riserva che entra al posto di un titolare e produce bonus è un colpo di fortuna spudorato (e uno sfortunato per chi aveva il titolare, se è un big); una riserva che entra e fa danni, un big che delude, un big titolare che non scende in campo o esce presto, un costoso lasciato fuori che invece segna sono materiale per un'ironia più amara. Non attribuire MAI la causa (infortunio, scelta tecnica, squalifica) se non è nei dati o nelle note della redazione: puoi solo dire che non ha giocato. Non inventare minuti, ruoli, crediti, squadre o bonus che non compaiono nelle schede.";
     }
@@ -898,14 +903,14 @@ function art_costruisci($conn, int $stagione, int $giornata, array $opz = []): a
         $pagine = art_pagine_attese($dati, $marcatoriSquadra, (bool) art_cfg("champions_in_edizione", true));
     }
 
-    $parole = (int) art_cfg("parole_target", 500);
-    $parolePagina = (int) art_cfg("parole_per_pagina", 100);
+    $parole = (int) art_cfg("parole_target", 700);
+    $parolePagina = (int) art_cfg("parole_per_pagina", 140);
     $paroleCommento = (int) art_cfg("parole_commento", 200);
 
     if ($formato === "edizione") {
         $nPartite = count(array_filter($pagine, fn($p) => $p["tipo"] === "partita"));
         $maxToken = (int) art_cfg("token_base_edizione", 450)
-                  + $nPartite * (int) art_cfg("token_per_pagina", 300)
+                  + $nPartite * (int) art_cfg("token_per_pagina", 420)
                   + (int) art_cfg("token_commento", 450)
                   + count($partecipanti) * (int) art_cfg("token_per_pagella", 45)
                   + $tokStruttura;
@@ -914,8 +919,8 @@ function art_costruisci($conn, int $stagione, int $giornata, array $opz = []): a
         if ($tokTipico <= 0) $tokTipico = (int) round($maxToken * 0.75);
         else $tokTipico += (int) round($tokStruttura * 0.75);
     } else {
-        $maxToken = (int) art_cfg("max_token", 1800) + $tokStruttura;
-        $tokTipico = (int) art_cfg("token_output_tipico", 1100) + (int) round($tokStruttura * 0.75);
+        $maxToken = (int) art_cfg("max_token", 2400) + $tokStruttura;
+        $tokTipico = (int) art_cfg("token_output_tipico", 1500) + (int) round($tokStruttura * 0.75);
     }
     $maxInline = (int) art_cfg("max_immagini_inline", 2);
 
@@ -1009,6 +1014,9 @@ function art_costruisci($conn, int $stagione, int $giornata, array $opz = []): a
                 "giornate_precedenti"   => $narr["stat"]["memoria_giornate"],
                 "episodi_in_pausa"      => $narr["stat"]["episodi_in_pausa"],
                 "tormentoni_proposti"   => $narr["stat"]["tormentoni_proposti"],
+                "moduli_rilevati"       => $narr["stat"]["moduli"],
+                "assenti_apertura"      => $narr["stat"]["assenti_apertura"],
+                "bonus_importanti"      => $narr["stat"]["bonus_importanti"],
                 "con_andamento"         => trim($narr["forma"]) !== "",
                 "errori"                => $narr["errori"],
             ],
@@ -1058,7 +1066,7 @@ function art_piano_chiamate(array $prompt): array
     if (!$partite) return $unica;
 
     $perChiamata = max(1, (int) art_cfg("pagine_per_chiamata", 3));
-    $tokPagina   = (int) art_cfg("token_per_pagina", 300);
+    $tokPagina   = (int) art_cfg("token_per_pagina", 420);
     $tokBase     = (int) art_cfg("token_base_edizione", 450);
     // Le rubriche richieste dalla struttura vanno nella pagina COMMENTO: il margine di token è suo
     $tokCommento = (int) art_cfg("token_commento", 450) + (int) ($prompt["n_partecipanti"] ?? 0) * (int) art_cfg("token_per_pagella", 45)

@@ -827,6 +827,13 @@ export const getDashboardLegaStatistiche = (stagione, competizione = 'CAMP') =>
 export const getDashboardLegaReparti = (stagione, ruolo, competizione = 'CAMP', vista = 'SCHIERATI') =>
   get('dashboard_lega_reparti.php', { stagione, ruolo, competizione, vista })
 
+// Scheda "Prossima giornata" della Dashboard lega, per UNA competizione: ultimi risultati e storico
+// incontri delle partite del turno, giocatori e reparti in forma, formazioni inserite sugli incontri
+// di Serie A. Stesse formule dell'area "Prepara la prossima partita" della Dashboard squadra.
+// id_richiedente: per mostrare all'interessato la propria formazione anche se nascosta agli altri.
+export const getDashboardLegaProssima = (stagione, competizione = 'CAMP') =>
+  get('dashboard_lega_prossima.php', { stagione, competizione, id_richiedente: idRichiedente() })
+
 // Record storici dei giocatori su tutte le stagioni.
 // competizione: 'CAMP' | 'CHAMP'; ruolo: 0 = tutti, 1..4 = reparto.
 export const getRecordStorici = (competizione = 'CAMP', ruolo = 0) =>

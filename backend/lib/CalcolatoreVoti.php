@@ -104,12 +104,13 @@ final class CalcolatoreVoti
         return round($totale, 2);
     }
 
-    // Somma dei bonus/malus applicati (esclude il voto base): utile
-    // per calcolare il "voto netto al lordo del bonus gol" richiesto
-    // dall'algoritmo attacco (vedi bonusAttaccoSenzaGol).
+    // true se il giocatore ha ottenuto un bonus per aver segnato, su
+    // azione ('gf') o su rigore ('rf', contati a parte e non compresi
+    // in 'gf'): in tal caso non concorre al modificatore attacco.
     public static function haBonusGolFatto(array $statistiche): bool
     {
-        return (int) ($statistiche['gf'] ?? 0) > 0;
+        return (int) ($statistiche['gf'] ?? 0) > 0
+            || (int) ($statistiche['rf'] ?? 0) > 0;
     }
 
     // ------------------------------------------------------------
@@ -196,7 +197,7 @@ final class CalcolatoreVoti
     // quindi "puro", senza alcuna quota di modificatore attacco.
     //
     // Il contributo del singolo attaccante si applica solo a chi NON ha
-    // già un bonus da gol fatto, in funzione del suo VOTO PURO (voto
+    // già un bonus da gol fatto o rigore realizzato, in funzione del suo VOTO PURO (voto
     // base, senza alcun bonus/malus: né assist, né ammonizioni, ecc.),
     // coerentemente con difesa e centrocampo che usano anch'essi voti
     // puri.
@@ -209,7 +210,7 @@ final class CalcolatoreVoti
 
     // Somma, per l'intera squadra, i contributi bonusAttaccoSenzaGol()
     // di tutti gli attaccanti titolari idonei (con voto, senza gol
-    // fatto). È questo il valore che diventa la voce "attacco" dei
+    // fatto né rigore realizzato). È questo il valore che diventa la voce "attacco" dei
     // modificatori di squadra in calcolaPartita()/calcolaSquadra().
     // Il parametro $bonusConfig non è più usato per il calcolo (il voto
     // è puro) ed è mantenuto per compatibilità con i chiamanti.

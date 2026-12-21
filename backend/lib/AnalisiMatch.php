@@ -177,7 +177,7 @@ function am_combinazioni(int $n, int $k): array
  * Profilo di una formazione (insieme di giocatori) per il calcolo dei modificatori:
  * ciò che serve all'AVVERSARIO per calcolare i propri (voti puri, numeri, gol).
  *
- * @param array $giocatori elenco di ['ruolo','voto','fv','gf']
+ * @param array $giocatori elenco di ['ruolo','voto','fv','gf','rf']
  */
 function am_profilo(array $giocatori, array $calc): array
 {
@@ -191,7 +191,7 @@ function am_profilo(array $giocatori, array $calc): array
             case 3: $n["C"]++; $sommaC += (float) $g["voto"]; $nC++; break;
             case 4:
                 $n["A"]++;
-                if ((int) ($g["gf"] ?? 0) === 0) {
+                if (!CalcolatoreVoti::haBonusGolFatto($g)) {
                     $attMod += CalcolatoreVoti::bonusAttaccoSenzaGol((float) $g["voto"], $calc["attacco"] ?? []);
                 }
                 break;
@@ -232,7 +232,7 @@ function am_punteggi_profili(array $mio, array $avv, array $calc, float $fcMio, 
  * dell'avversario.
  *
  * @param array $pool       giocatori disponibili per ruolo: [1 => [...], 2 => [...], 3 => [...], 4 => [...]],
- *                          ciascuno ['id','voto','fv','gf']
+ *                          ciascuno ['id','voto','fv','gf','rf']
  * @param array $fisso      profilo (am_profilo) della formazione avversaria reale
  * @param array $cfg        ['calc' => config di caricaConfigurazioneCalcolo, 'fasce', 'regole_gol']
  * @param float $fcMio      fattore campo della squadra valutata (0 se in trasferta)
@@ -304,7 +304,7 @@ function am_valuta_formazioni(array $pool, array $fisso, array $cfg, float $fcMi
             $fv = 0.0; $mod = 0.0;
             foreach ($idx as $i) {
                 $fv += $A[$i]["fv"];
-                if ((int) $A[$i]["gf"] === 0) {
+                if (!CalcolatoreVoti::haBonusGolFatto($A[$i])) {
                     $mod += CalcolatoreVoti::bonusAttaccoSenzaGol((float) $A[$i]["voto"], $calc["attacco"] ?? []);
                 }
             }
@@ -596,12 +596,15 @@ function am_voti_schierati(int $stagione, int $id, bool $champ, array $giornate)
     $out = [];
     foreach ($rows as $r) {
         $idg = (int) $r["id_giocatore"];
+        $ruolo = am_ruolo_da_id($idg, $anag[$idg]["ruolo"] ?? null);
         $out[(int) $r["giornata"]][] = [
             "id" => $idg,
             "nome" => $idg < 0 ? "Riserva d'ufficio" : ($anag[$idg]["nome"] ?? "Giocatore $idg"),
-            "ruolo" => am_ruolo_da_id($idg, $anag[$idg]["ruolo"] ?? null),
+            "ruolo" => $ruolo,
             "voto" => (float) $r["voto"], "fv" => (float) $r["totale"], "totale" => (float) $r["totale"],
             "gf" => (int) $r["reti"], "gs" => (int) $r["retis"], "ass" => (int) $r["assist"],
+            // NEW_VOTI.rigores: parati per il portiere, segnati per gli altri ruoli
+            "rf" => $ruolo === 1 ? 0 : (int) $r["rigores"],
             "amm" => (int) $r["ammonizioni"], "esp" => (int) $r["espulsioni"], "au" => (int) $r["autogol"],
             "rufficio" => (int) $r["rufficio"] === 1,
         ];
@@ -672,7 +675,7 @@ function am_pool_giocatori(int $stagione, int $giornata, int $idSquadra, array $
             $voto = $e !== null ? $e["voto"] : $stat["voto"];
         } else {
             // Schierato ma senza riga nei voti Serie A: si usano i valori salvati
-            $stat = ["gf" => $e["gf"], "gs" => $e["gs"], "rp" => 0, "rf" => 0, "rs" => 0,
+            $stat = ["gf" => $e["gf"], "gs" => $e["gs"], "rp" => 0, "rf" => $e["rf"], "rs" => 0,
                      "au" => $e["au"], "amm" => $e["amm"], "esp" => $e["esp"], "ass" => $e["ass"]];
             $fv = $e["fv"]; $voto = $e["voto"];
         }

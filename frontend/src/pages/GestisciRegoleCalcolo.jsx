@@ -123,7 +123,7 @@ function SezioneAlgoritmo({ tipo, config, onChange, readOnly = false }) {
   const descrizioni = {
     DIFESA: 'Bonus/malus alla squadra STESSA (non all\'avversaria) in base alla media voto dei propri difensori titolari, corretto in base al modulo schierato.',
     CENTROCAMPO: 'Bonus/malus incrociato in base alla differenza fra le somme dei voti dei centrocampisti delle due squadre, a parità di numero (i mancanti si equiparano con un voto fittizio).',
-    ATTACCO: 'Bonus al singolo attaccante titolare privo di bonus da gol fatto, in funzione del solo voto puro (bonus/malus, assist compresi, esclusi).',
+    ATTACCO: 'Bonus al singolo attaccante titolare privo di bonus da gol fatto o rigore segnato, in funzione del solo voto puro (bonus/malus, assist compresi, esclusi).',
     SUPPLEMENTARI: 'Supplementari (turni Champions con il flag attivo, in caso di parità): si sommano voto + bonus del primo panchinaro di difesa, centrocampo e attacco (0 se è entrato in campo; se è s.v. si passa al successivo del ruolo). La somma si converte in gol con queste fasce.',
   }
 

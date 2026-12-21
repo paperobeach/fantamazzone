@@ -100,7 +100,7 @@ const ALGORITMI_DEFAULT = [
     ],
     'ATTACCO' => [
         'algoritmo' => 'bonus_voto_netto_v1',
-        'descrizione' => 'Bonus all\'attaccante senza gol fatto, in base al solo voto puro (senza bonus/malus)',
+        'descrizione' => 'Bonus all\'attaccante senza gol fatto né rigore segnato, in base al solo voto puro (senza bonus/malus)',
         'parametri' => [
             'fasce' => [
                 ['da' => 6.0, 'a' => 6.49, 'bonus' => 0.5],

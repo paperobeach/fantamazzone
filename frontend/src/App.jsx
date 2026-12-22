@@ -34,6 +34,7 @@ const InizializzazioneStagione = lazy(() => import('./pages/InizializzazioneStag
 const GestioneVoti = lazy(() => import('./pages/GestioneVoti'))
 const GestisciRegoleCalcolo = lazy(() => import('./pages/GestisciRegoleCalcolo'))
 const RiaperturaGiornata = lazy(() => import('./pages/RiaperturaGiornata'))
+const RicalcoloGiornata = lazy(() => import('./pages/RicalcoloGiornata'))
 const ImportaCalendarioSerieA = lazy(() => import('./pages/ImportaCalendarioSerieA'))
 const ResetStagione = lazy(() => import('./pages/ResetStagione'))
 const RipristinoStagione = lazy(() => import('./pages/RipristinoStagione'))
@@ -213,6 +214,9 @@ function AppShell() {
                   } />
                   <Route path="/riapertura-giornata" element={
                     <AdminRoute><RiaperturaGiornata /></AdminRoute>
+                  } />
+                  <Route path="/ricalcolo-giornata" element={
+                    <AdminRoute><RicalcoloGiornata /></AdminRoute>
                   } />
                   <Route path="/importa-calendario-serie-a" element={
                     <AdminRoute><ImportaCalendarioSerieA /></AdminRoute>

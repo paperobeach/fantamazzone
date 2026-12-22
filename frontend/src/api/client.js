@@ -746,6 +746,18 @@ export const adminCaricaVotiSerieA = (stagione, giornata, file, forza = false) =
 export const adminCalcolaGiornata = (stagione, giornata) =>
   post('admin/calcolo_giornata.php', { stagione, giornata })
 
+// Ricalcolo correttivo di una giornata GIÀ CHIUSA (admin/calcolo_giornata.php, parametro modalita).
+// - anteprima: sola lettura. Restituisce il confronto prima/dopo (partite, giocatori, classifica)
+//   e i potenziali impatti su Champions League, All Star Game, mercati e dati collegati.
+// - ricalcolo_chiusa: applica il ricalcolo del solo campionato della giornata e ricostruisce
+//   statistiche, classifica e Top/Flop 11 fino all'ultima giornata chiusa (il flag di chiusura
+//   non cambia). Le altre competizioni non vengono modificate.
+export const adminAnteprimaRicalcoloGiornata = (stagione, giornata) =>
+  post('admin/calcolo_giornata.php', { stagione, giornata, modalita: 'anteprima' })
+
+export const adminRicalcolaGiornataChiusa = (stagione, giornata) =>
+  post('admin/calcolo_giornata.php', { stagione, giornata, modalita: 'ricalcolo_chiusa' })
+
 // ── Importa calendario Serie A (pagina admin) ────────────────
 // GET  → riepilogo del calendario Serie A già caricato per la stagione
 //        (totale partite, giornate con date, n. partite e n. orari

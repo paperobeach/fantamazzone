@@ -90,6 +90,7 @@ $database = "my_tuonome";       // database Altervista = my_ + nome sito
 | 2 | `api/admin/risultati.php` | `stagione, giornata, id_squadra, id_squadra_a, ...` | Inserisce risultato partita |
 | 3 | `api/admin/chiusura_giornata.php` | `stagione, giornata` | **Fase 3 – chiusura**: ricostruisce statistiche, classifica generale e Top/Flop 11, poi scrive il flag di chiusura (GET = stato chiudibilità) |
 | 4 | `api/admin/riapertura_giornata.php` | `stagione, giornata` | **Riapertura** dell'ultima giornata chiusa: ricostruisce statistiche, classifica e Top/Flop 11 fino alla giornata precedente, poi rimuove il flag di chiusura (GET = stato) |
+| 5 | `api/admin/calcolo_giornata.php` | `stagione, giornata, modalita` | **Ricalcolo correttivo** di una giornata già chiusa. `modalita=anteprima`: sola lettura, confronto prima/dopo (partite, giocatori, classifica) e potenziali impatti su Champions, All Star Game, mercati e dati collegati. `modalita=ricalcolo_chiusa`: ricalcola solo il campionato della giornata e ricostruisce statistiche, classifica e Top/Flop 11 fino all'ultima giornata chiusa (flag di chiusura invariato; Champions e All Star Game non vengono modificati) |
 
 ---
 

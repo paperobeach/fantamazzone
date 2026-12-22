@@ -6,7 +6,7 @@ import SegnalaProblema from '../SegnalaProblema'
 import {
   Trophy, Calendar, Users,
   Star, Shield, LogOut, UserPlus,
-  ChevronDown, X, Upload, ClipboardList, RefreshCw, ClipboardCheck, SlidersHorizontal, RotateCcw, CalendarDays, Radio, Eraser, ArchiveRestore, Sparkles, PlugZap, Newspaper, FileText, BookOpen, LayoutDashboard, Images, Award, Link2, Activity, Repeat, Shuffle, GitMerge, ListChecks, Landmark, Bug, MessageSquareWarning
+  ChevronDown, X, Upload, ClipboardList, RefreshCw, ClipboardCheck, SlidersHorizontal, RotateCcw, CalendarDays, Radio, Eraser, ArchiveRestore, Sparkles, PlugZap, Newspaper, FileText, BookOpen, LayoutDashboard, Images, Award, Link2, Activity, Repeat, Shuffle, GitMerge, ListChecks, Landmark, Bug, MessageSquareWarning, Calculator
 } from 'lucide-react'
 
 // Menu principale suddiviso in tre sezioni: Generale, Campionato, Champions.
@@ -91,6 +91,7 @@ const ADMIN_SECTIONS = [
     defaultOpen: false,
     items: [
       { to: '/riapertura-giornata',         icon: RotateCcw, label: 'Riapri giornata' },
+      { to: '/ricalcolo-giornata',          icon: Calculator, label: 'Ricalcola giornata chiusa' },
       { to: '/reset-stagione',              icon: Eraser,    label: 'Reset stagione' },
       { to: '/ripristino-stagione',         icon: ArchiveRestore, label: 'Ripristino stagione' },
       { to: '/log-errori',                  icon: Bug,       label: 'Log errori' },

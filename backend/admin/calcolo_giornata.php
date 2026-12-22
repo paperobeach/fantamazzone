@@ -2,7 +2,7 @@
 // ============================================================
 // api/admin/calcolo_giornata.php
 //
-// POST { stagione, giornata }
+// POST { stagione, giornata [, modalita] }
 //
 // Fase 2 di "Gestione voti": calcola il punteggio fantacalcio di ogni
 // giocatore titolare e il risultato di ogni partita della giornata, a
@@ -18,6 +18,22 @@
 //
 // Ripetibile: un nuovo calcolo sulla stessa giornata sovrascrive quanto
 // già presente, finché la giornata non è chiusa.
+//
+// RICALCOLO CORRETTIVO DI UNA GIORNATA CHIUSA (parametro "modalita"):
+//   - assente / ""        calcolo ordinario: rifiutato (403) se la giornata è chiusa
+//   - "anteprima"         giornata CHIUSA: ricalcola in sola memoria, NON scrive nulla e
+//                         restituisce il confronto prima/dopo (partite, giocatori,
+//                         classifica) e i potenziali impatti sulle competizioni diverse
+//                         dal campionato (lib/ImpattiRicalcolo.php)
+//   - "ricalcolo_chiusa"  giornata CHIUSA: applica il ricalcolo del SOLO campionato della
+//                         giornata selezionata (NEW_VOTI + NEW_RISULTATI), poi ricostruisce
+//                         statistiche, classifica generale e Top/Flop 11 fino all'ultima
+//                         giornata chiusa. Il flag di chiusura NON viene toccato. Le scritture
+//                         avvengono solo a calcolo completato (le tabelle sono MyISAM, senza
+//                         rollback) e sotto lo stesso lock di chiusura/riapertura.
+//   Champions League e All Star Game NON vengono mai scritti in queste modalita': sono
+//   ricalcolati in sola simulazione e confrontati con i dati a DB per segnalarne l'impatto
+//   (la loro gestione applicativa e' demandata a release successive).
 //
 // Convenzioni concordate (vedi documento di proposta validato e
 // correzioni successive):
@@ -123,6 +139,8 @@ require_once __DIR__ . "/../lib/RisultatoPartita.php";
 require_once __DIR__ . "/../lib/FormazioniChampions.php";
 require_once __DIR__ . "/../lib/ChampionsSupplementari.php";
 require_once __DIR__ . "/../lib/AllStarGame.php";
+require_once __DIR__ . "/../lib/AggiornamentiGiornata.php";
+require_once __DIR__ . "/../lib/ImpattiRicalcolo.php";
 
 mysqli_set_charset($conn, "utf8mb4");
 
@@ -136,13 +154,48 @@ $giornata = (int) ($input["giornata"] ?? 0);
 if (!$stagione) api_error("Parametro obbligatorio mancante: stagione", 400);
 if (!$giornata) api_error("Parametro obbligatorio mancante: giornata", 400);
 
+// Modalità: "" = calcolo ordinario · "anteprima" / "ricalcolo_chiusa" = ricalcolo correttivo
+$modalita = (string) ($input["modalita"] ?? "");
+if (!in_array($modalita, ["", "anteprima", "ricalcolo_chiusa"], true)) {
+    api_error("Parametro modalita non valido (valori ammessi: anteprima, ricalcolo_chiusa)", 400);
+}
+$correttivo = $modalita !== "";
+
 // ------------------------------------------------------------
 // Precondizioni
 // ------------------------------------------------------------
 $ck = query_one("SELECT ck_giocata FROM NEW_CALENDARIO_CK
                  WHERE stagione = $stagione AND giornata = $giornata");
-if ($ck && $ck["ck_giocata"] === "S") {
-    api_error("La giornata $giornata è già chiusa: impossibile ricalcolare", 403);
+$giornataChiusa = $ck && $ck["ck_giocata"] === "S";
+if ($giornataChiusa && !$correttivo) {
+    api_error("La giornata $giornata è già chiusa: impossibile ricalcolare con il calcolo ordinario "
+            . "(per correggere una giornata chiusa usare il ricalcolo correttivo)", 403);
+}
+if (!$giornataChiusa && $correttivo) {
+    api_error("La giornata $giornata non è chiusa: il ricalcolo correttivo vale solo per le giornate già chiuse, "
+            . "usare il calcolo ordinario", 400);
+}
+
+$ultimaChiusa = 0;
+if ($correttivo) {
+    $rUc = query_one("SELECT MAX(giornata) AS m FROM NEW_CALENDARIO_CK
+                      WHERE stagione = $stagione AND ck_giocata = 'S'");
+    $ultimaChiusa = (int) ($rUc["m"] ?? 0);
+}
+
+// Il ricalcolo correttivo applicato prende lo stesso lock di chiusura/riapertura:
+// una sola operazione alla volta per stagione. Il lock è rilasciato esplicitamente a
+// fine operazione e comunque dalla chiusura della connessione a fine richiesta.
+$lockName = "fantamazzone_chiusura_$stagione";
+$rilascia = function () use ($conn, $lockName) {
+    mysqli_query($conn, "SELECT RELEASE_LOCK('$lockName')");
+};
+if ($modalita === "ricalcolo_chiusa") {
+    $lockRes = mysqli_query($conn, "SELECT GET_LOCK('$lockName', 0) AS l");
+    $lockRow = $lockRes ? mysqli_fetch_assoc($lockRes) : null;
+    if (!$lockRow || (int) $lockRow["l"] !== 1) {
+        api_error("Un'altra operazione di chiusura/riapertura/ricalcolo è già in corso per la stagione $stagione", 409);
+    }
 }
 
 $votiSerieA = query_one("SELECT COUNT(*) AS n FROM NEW_VOTI_SERIE_A
@@ -413,13 +466,13 @@ function carica_formazione($conn, int $stagione, int $giornata, int $idSquadra, 
 }
 
 // ------------------------------------------------------------
-// Salva in NEW_VOTI i punteggi calcolati per una squadra
+// Righe di NEW_VOTI calcolate per una squadra (righe_voti_squadra) e
+// loro salvataggio (salva_voti_squadra). La separazione serve al
+// ricalcolo correttivo, che deve poter confrontare le righe ricalcolate
+// con quelle a DB senza scriverle.
 // ------------------------------------------------------------
-function salva_voti_squadra($conn, int $stagione, int $giornata, int $idSquadra, array $formazione, array $risultatoSquadra, string $tabellaVoti = "NEW_VOTI"): void
+function righe_voti_squadra(int $idSquadra, array $formazione, array $risultatoSquadra): array
 {
-    mysqli_query($conn, "DELETE FROM $tabellaVoti
-                         WHERE stagione = $stagione AND giornata = $giornata AND id_squadra = $idSquadra");
-
     // Indicizza le statistiche originali per id_giocatore (servono i
     // campi grezzi gf/gs/rp/rf/rs/au/amm/esp/ass, non solo il punteggio)
     $statistiche = [];
@@ -428,6 +481,7 @@ function salva_voti_squadra($conn, int $stagione, int $giornata, int $idSquadra,
         foreach ($lista as $stat) $statistiche[$stat['id_giocatore']] = $stat;
     }
 
+    $righe = [];
     foreach ($risultatoSquadra['giocatori'] as $g) {
         $idGiocatore = (int) $g['id_giocatore'];
         $stat        = $statistiche[$idGiocatore] ?? null;
@@ -446,23 +500,52 @@ function salva_voti_squadra($conn, int $stagione, int $giornata, int $idSquadra,
         // (informativa), ma il voto d'ufficio resta fisso
         $ammonizioni = (int) ($stat['amm_reg'] ?? $stat['amm']);
 
+        $righe[] = [
+            'id_squadra' => $idSquadra, 'id_giocatore' => $idGiocatore, 'voto' => $voto,
+            'reti' => $stat['gf'], 'ammonizioni' => $ammonizioni, 'espulsioni' => $stat['esp'],
+            'autogol' => $stat['au'], 'retis' => $stat['gs'],
+            'rigores' => $rigores, 'rigorep' => $rigorep, 'rufficio' => $rufficio,
+            'giocata' => $giocata, 'totale' => $totale, 'assist' => $stat['ass'],
+        ];
+    }
+    return $righe;
+}
+
+function salva_voti_squadra($conn, int $stagione, int $giornata, int $idSquadra, array $formazione, array $risultatoSquadra, string $tabellaVoti = "NEW_VOTI"): void
+{
+    mysqli_query($conn, "DELETE FROM $tabellaVoti
+                         WHERE stagione = $stagione AND giornata = $giornata AND id_squadra = $idSquadra");
+
+    foreach (righe_voti_squadra($idSquadra, $formazione, $risultatoSquadra) as $r) {
         mysqli_query($conn, "INSERT INTO $tabellaVoti
             (id_squadra, id_giocatore, stagione, voto, giornata,
              reti, ammonizioni, espulsioni, autogol, retis,
              rigores, rigorep, rufficio, giocata, totale, assist)
-            VALUES ($idSquadra, $idGiocatore, $stagione, $voto, $giornata,
-                    {$stat['gf']}, $ammonizioni, {$stat['esp']}, {$stat['au']}, {$stat['gs']},
-                    $rigores, $rigorep, $rufficio, $giocata, $totale, {$stat['ass']})");
+            VALUES ($idSquadra, {$r['id_giocatore']}, $stagione, {$r['voto']}, $giornata,
+                    {$r['reti']}, {$r['ammonizioni']}, {$r['espulsioni']}, {$r['autogol']}, {$r['retis']},
+                    {$r['rigores']}, {$r['rigorep']}, {$r['rufficio']}, {$r['giocata']}, {$r['totale']}, {$r['assist']})");
     }
 }
 
 // Righe a zero per i titolari rimasti senza voto e senza sostituto
 // idoneo (vedi carica_formazione): non contribuiscono al punteggio, ma
 // restano tracciati in NEW_VOTI per completezza storica.
+function righe_non_giocanti(int $idSquadra, array $nonGiocanti): array
+{
+    $righe = [];
+    foreach ($nonGiocanti as $ng) {
+        $righe[] = [
+            'id_squadra' => $idSquadra, 'id_giocatore' => (int) $ng['id_giocatore'], 'voto' => 0,
+            'giocata' => 0, 'totale' => 0, 'rufficio' => 0,
+        ];
+    }
+    return $righe;
+}
+
 function salva_non_giocanti($conn, int $stagione, int $giornata, int $idSquadra, array $nonGiocanti, string $tabellaVoti = "NEW_VOTI"): void
 {
-    foreach ($nonGiocanti as $ng) {
-        $idGiocatore = (int) $ng['id_giocatore'];
+    foreach (righe_non_giocanti($idSquadra, $nonGiocanti) as $r) {
+        $idGiocatore = $r['id_giocatore'];
         mysqli_query($conn, "INSERT INTO $tabellaVoti
             (id_squadra, id_giocatore, stagione, voto, giornata,
              reti, ammonizioni, espulsioni, autogol, retis,
@@ -502,6 +585,30 @@ $championsSaltate   = [];
 $asgElaborate       = 0;
 $asgSaltate         = [];
 
+// Gestione delle scritture in base alla modalità:
+//   - ordinaria          : scrittura immediata (comportamento storico)
+//   - ricalcolo_chiusa   : le scritture del CAMPIONATO vengono accodate ed eseguite solo
+//                          a calcolo completato (vedi sotto)
+//   - anteprima          : nessuna scrittura
+// Le scritture di Champions e All Star Game avvengono SOLO nel calcolo ordinario.
+$codaScritture = [];
+$scriviCampionato = function (callable $fn) use (&$codaScritture, $modalita): void {
+    if ($modalita === "") {
+        $fn();
+    } elseif ($modalita === "ricalcolo_chiusa") {
+        $codaScritture[] = $fn;
+    }
+};
+$scriviAltre = function (callable $fn) use ($modalita): void {
+    if ($modalita === "") $fn();
+};
+
+// Esiti ricalcolati, raccolti solo nel ricalcolo correttivo (per confronto e impatti)
+$righeVotiNuove = [];   // righe NEW_VOTI del campionato
+$partiteNuove   = [];   // partite del campionato
+$champNuovi     = [];   // partite Champions (simulazione)
+$asgNuovi       = [];   // partita All Star Game (simulazione)
+
 mysqli_begin_transaction($conn);
 try {
     foreach ($partite as $partita) {
@@ -527,10 +634,19 @@ try {
 
         $risultato = CalcolatoreVoti::calcolaPartita($formazioneCasa, $formazioneOspite, $config);
 
-        salva_voti_squadra($conn, $stagione, $giornata, $idCasa,   $formazioneCasa,   $risultato['casa']);
-        salva_voti_squadra($conn, $stagione, $giornata, $idOspite, $formazioneOspite, $risultato['ospite']);
-        salva_non_giocanti($conn, $stagione, $giornata, $idCasa,   $nonGiocantiCasa);
-        salva_non_giocanti($conn, $stagione, $giornata, $idOspite, $nonGiocantiOspite);
+        $scriviCampionato(fn() => salva_voti_squadra($conn, $stagione, $giornata, $idCasa,   $formazioneCasa,   $risultato['casa']));
+        $scriviCampionato(fn() => salva_voti_squadra($conn, $stagione, $giornata, $idOspite, $formazioneOspite, $risultato['ospite']));
+        $scriviCampionato(fn() => salva_non_giocanti($conn, $stagione, $giornata, $idCasa,   $nonGiocantiCasa));
+        $scriviCampionato(fn() => salva_non_giocanti($conn, $stagione, $giornata, $idOspite, $nonGiocantiOspite));
+        if ($correttivo) {
+            $righeVotiNuove = array_merge(
+                $righeVotiNuove,
+                righe_voti_squadra($idCasa,   $formazioneCasa,   $risultato['casa']),
+                righe_voti_squadra($idOspite, $formazioneOspite, $risultato['ospite']),
+                righe_non_giocanti($idCasa,   $nonGiocantiCasa),
+                righe_non_giocanti($idOspite, $nonGiocantiOspite)
+            );
+        }
 
         // Fattore casa: si applica UNA volta al punteggio finale della
         // squadra di CASA (mai all'ospite), se la giornata rientra nel
@@ -560,7 +676,14 @@ try {
         $golfCasa   = $esitoGol['golf_casa'];
         $golfOspite = $esitoGol['golf_ospite'];
 
-        salvaRigaRisultato(
+        if ($correttivo) {
+            $partiteNuove[] = [
+                'casa' => $idCasa, 'ospite' => $idOspite,
+                'ft_casa' => $risultato['casa']['totale_squadra'], 'ft_ospite' => $risultato['ospite']['totale_squadra'],
+                'golf_casa' => $golfCasa, 'golf_ospite' => $golfOspite,
+            ];
+        }
+        $scriviCampionato(fn() => salvaRigaRisultato(
             $conn, $stagione, $giornata, $idCasa, $idOspite,
             $risultato['casa']['totale_squadra'], $risultato['ospite']['totale_squadra'],
             $golfCasa, $golfOspite,
@@ -569,8 +692,8 @@ try {
             $risultato['casa']['numero_centrocampisti'], $risultato['casa']['somma_centrocampisti'], $risultato['casa']['modificatori']['centrocampo'],
             $fattoreCampoCasa,
             $risultato['casa']['totale_giocatori'], $risultato['ospite']['totale_giocatori']
-        );
-        salvaRigaRisultato(
+        ));
+        $scriviCampionato(fn() => salvaRigaRisultato(
             $conn, $stagione, $giornata, $idOspite, $idCasa,
             $risultato['ospite']['totale_squadra'], $risultato['casa']['totale_squadra'],
             $golfOspite, $golfCasa,
@@ -579,7 +702,7 @@ try {
             $risultato['ospite']['numero_centrocampisti'], $risultato['ospite']['somma_centrocampisti'], $risultato['ospite']['modificatori']['centrocampo'],
             0,
             $risultato['ospite']['totale_giocatori'], $risultato['casa']['totale_giocatori']
-        );
+        ));
 
         $partiteElaborate++;
     }
@@ -623,10 +746,10 @@ try {
 
         $risultato = CalcolatoreVoti::calcolaPartita($formazioneCasa, $formazioneOspite, $config);
 
-        salva_voti_squadra($conn, $stagione, $giornata, $idCasa,   $formazioneCasa,   $risultato['casa'],   'NEW_VOTI_CHAMP');
-        salva_voti_squadra($conn, $stagione, $giornata, $idOspite, $formazioneOspite, $risultato['ospite'], 'NEW_VOTI_CHAMP');
-        salva_non_giocanti($conn, $stagione, $giornata, $idCasa,   $nonGiocantiCasa,   'NEW_VOTI_CHAMP');
-        salva_non_giocanti($conn, $stagione, $giornata, $idOspite, $nonGiocantiOspite, 'NEW_VOTI_CHAMP');
+        $scriviAltre(fn() => salva_voti_squadra($conn, $stagione, $giornata, $idCasa,   $formazioneCasa,   $risultato['casa'],   'NEW_VOTI_CHAMP'));
+        $scriviAltre(fn() => salva_voti_squadra($conn, $stagione, $giornata, $idOspite, $formazioneOspite, $risultato['ospite'], 'NEW_VOTI_CHAMP'));
+        $scriviAltre(fn() => salva_non_giocanti($conn, $stagione, $giornata, $idCasa,   $nonGiocantiCasa,   'NEW_VOTI_CHAMP'));
+        $scriviAltre(fn() => salva_non_giocanti($conn, $stagione, $giornata, $idOspite, $nonGiocantiOspite, 'NEW_VOTI_CHAMP'));
 
         $applicaFattoreCasa = $ultimaGiornataFattoreCasa === '' || $giornata <= (int) $ultimaGiornataFattoreCasa;
         $fattoreCampoCasa   = 0;
@@ -668,7 +791,16 @@ try {
             }
         }
 
-        salvaRigaRisultatoChampions(
+        if ($correttivo) {
+            $champNuovi[] = [
+                'girone' => $girone, 'casa' => $idCasa, 'ospite' => $idOspite,
+                'ft_casa' => $risultato['casa']['totale_squadra'], 'ft_ospite' => $risultato['ospite']['totale_squadra'],
+                'golf_casa' => $golfCasa, 'golf_ospite' => $golfOspite,
+                'passa_casa'   => champions_colonne_extra($extra, $idCasa, $idOspite, $idCasa)['passa'],
+                'passa_ospite' => champions_colonne_extra($extra, $idCasa, $idOspite, $idOspite)['passa'],
+            ];
+        }
+        $scriviAltre(fn() => salvaRigaRisultatoChampions(
             $conn, $stagione, $giornata, $girone, $idCasa, $idOspite,
             $risultato['casa']['totale_squadra'], $risultato['ospite']['totale_squadra'],
             $golfCasa, $golfOspite,
@@ -678,8 +810,8 @@ try {
             $fattoreCampoCasa,
             champions_colonne_extra($extra, $idCasa, $idOspite, $idCasa),
             $risultato['casa']['totale_giocatori'], $risultato['ospite']['totale_giocatori']
-        );
-        salvaRigaRisultatoChampions(
+        ));
+        $scriviAltre(fn() => salvaRigaRisultatoChampions(
             $conn, $stagione, $giornata, $girone, $idOspite, $idCasa,
             $risultato['ospite']['totale_squadra'], $risultato['casa']['totale_squadra'],
             $golfOspite, $golfCasa,
@@ -689,7 +821,7 @@ try {
             0,
             champions_colonne_extra($extra, $idCasa, $idOspite, $idOspite),
             $risultato['ospite']['totale_giocatori'], $risultato['casa']['totale_giocatori']
-        );
+        ));
 
         $championsElaborate++;
     }
@@ -718,10 +850,10 @@ try {
 
             $risultato = CalcolatoreVoti::calcolaPartita($formazioneCasa, $formazioneOspite, $config);
 
-            salva_voti_squadra($conn, $stagione, $giornata, $idCasa,   $formazioneCasa,   $risultato['casa'],   ASG_TAB_VOTI);
-            salva_voti_squadra($conn, $stagione, $giornata, $idOspite, $formazioneOspite, $risultato['ospite'], ASG_TAB_VOTI);
-            salva_non_giocanti($conn, $stagione, $giornata, $idCasa,   $ngCasa,   ASG_TAB_VOTI);
-            salva_non_giocanti($conn, $stagione, $giornata, $idOspite, $ngOspite, ASG_TAB_VOTI);
+            $scriviAltre(fn() => salva_voti_squadra($conn, $stagione, $giornata, $idCasa,   $formazioneCasa,   $risultato['casa'],   ASG_TAB_VOTI));
+            $scriviAltre(fn() => salva_voti_squadra($conn, $stagione, $giornata, $idOspite, $formazioneOspite, $risultato['ospite'], ASG_TAB_VOTI));
+            $scriviAltre(fn() => salva_non_giocanti($conn, $stagione, $giornata, $idCasa,   $ngCasa,   ASG_TAB_VOTI));
+            $scriviAltre(fn() => salva_non_giocanti($conn, $stagione, $giornata, $idOspite, $ngOspite, ASG_TAB_VOTI));
 
             // Campo neutro: nessun fattore casa
             $fattoreCampoCasa = 0;
@@ -756,32 +888,145 @@ try {
                 $warning[] = "All Star Game: supplementari/rigori non calcolati ({$e->getMessage()})";
             }
 
-            asg_salva_riga_risultato(
+            if ($correttivo) {
+                $asgNuovi[] = [
+                    'girone' => ASG_CODICE_TURNO, 'casa' => $idCasa, 'ospite' => $idOspite,
+                    'ft_casa' => $risultato['casa']['totale_squadra'], 'ft_ospite' => $risultato['ospite']['totale_squadra'],
+                    'golf_casa' => $golfCasa, 'golf_ospite' => $golfOspite,
+                    'passa_casa'   => champions_colonne_extra($extra, $idCasa, $idOspite, $idCasa)['passa'],
+                    'passa_ospite' => champions_colonne_extra($extra, $idCasa, $idOspite, $idOspite)['passa'],
+                ];
+            }
+            $scriviAltre(fn() => asg_salva_riga_risultato(
                 $conn, $stagione, $giornata, $idCasa, $idOspite,
                 $risultato['casa']['totale_squadra'], $risultato['ospite']['totale_squadra'], $golfCasa, $golfOspite,
                 (int) round(-$risultato['ospite']['modificatori']['difesa']), (int) round(-$risultato['casa']['modificatori']['difesa']),
                 $risultato['casa']['modificatori']['attacco'],
                 $risultato['casa']['numero_centrocampisti'], $risultato['casa']['somma_centrocampisti'], $risultato['casa']['modificatori']['centrocampo'],
                 $fattoreCampoCasa, champions_colonne_extra($extra, $idCasa, $idOspite, $idCasa)
-            );
-            asg_salva_riga_risultato(
+            ));
+            $scriviAltre(fn() => asg_salva_riga_risultato(
                 $conn, $stagione, $giornata, $idOspite, $idCasa,
                 $risultato['ospite']['totale_squadra'], $risultato['casa']['totale_squadra'], $golfOspite, $golfCasa,
                 (int) round(-$risultato['casa']['modificatori']['difesa']), (int) round(-$risultato['ospite']['modificatori']['difesa']),
                 $risultato['ospite']['modificatori']['attacco'],
                 $risultato['ospite']['numero_centrocampisti'], $risultato['ospite']['somma_centrocampisti'], $risultato['ospite']['modificatori']['centrocampo'],
                 0, champions_colonne_extra($extra, $idCasa, $idOspite, $idOspite)
-            );
+            ));
             $asgElaborate++;
         } catch (Throwable $e) {
             $asgSaltate[] = "All Star Game: " . $e->getMessage();
         }
     }
 
+    // --------------------------------------------------------
+    // RICALCOLO CORRETTIVO: confronto prima/dopo e impatti. Letture SOLTANTO:
+    // vanno eseguite PRIMA di applicare le scritture (altrimenti il "prima" sarebbe già
+    // stato sovrascritto).
+    // --------------------------------------------------------
+    $confronto = null;
+    $impatti   = [];
+    if ($correttivo) {
+        $confrontoPartite   = rc_confronto_partite($stagione, $giornata, $partiteNuove);
+        $confrontoGiocatori = rc_confronto_giocatori($stagione, $giornata, $righeVotiNuove);
+        $classificaRc       = rc_confronto_classifica($stagione, $giornata, $ultimaChiusa, $partiteNuove);
+        $impatti = rc_impatti_altre_competizioni(
+            $stagione, $giornata, $ultimaChiusa, $classificaRc,
+            $champNuovi, $championsSaltate, $asgNuovi, $asgSaltate,
+            $confrontoGiocatori["variazioni_presenza"], $partiteNuove
+        );
+        unset($classificaRc["_per_giornata"], $confrontoGiocatori["variazioni_presenza"]);
+        $confronto = [
+            "partite"    => $confrontoPartite,
+            "giocatori"  => $confrontoGiocatori,
+            "classifica" => $classificaRc,
+        ];
+
+        // Un ricalcolo parziale lascerebbe la giornata incoerente (alcune partite con i dati
+        // vecchi, altre con i nuovi): si applica solo se TUTTE le partite sono state ricalcolate.
+        if ($modalita === "ricalcolo_chiusa" && $partiteSaltate) {
+            mysqli_rollback($conn);
+            $rilascia();
+            api_error("Ricalcolo non applicato: alcune partite non sono state calcolate ("
+                    . implode("; ", $partiteSaltate) . "). Nessun dato è stato modificato.", 409);
+        }
+    }
+
+    // Applicazione delle scritture del campionato accodate (solo ricalcolo_chiusa)
+    if ($modalita === "ricalcolo_chiusa") {
+        foreach ($codaScritture as $scrittura) $scrittura();
+    }
+
     mysqli_commit($conn);
 } catch (Throwable $e) {
     mysqli_rollback($conn);
+    if ($modalita === "ricalcolo_chiusa") {
+        $rilascia();
+        api_error("Errore durante il ricalcolo: " . $e->getMessage()
+                . ". Le tabelle non sono transazionali: la giornata potrebbe essere stata aggiornata solo in parte, "
+                . "rilanciare il ricalcolo correttivo.", 500);
+    }
     api_error("Errore durante il calcolo: " . $e->getMessage(), 500);
+}
+
+// ------------------------------------------------------------
+// Risposta del ricalcolo correttivo (anteprima / applicazione)
+// ------------------------------------------------------------
+if ($correttivo) {
+    $passi  = [];
+    $avvisi = [];
+    $erroreAgg = null;
+
+    if ($modalita === "ricalcolo_chiusa") {
+        // Tabelle aggregate ricostruite fino all'ULTIMA giornata chiusa (non fino alla giornata
+        // ricalcolata): la classifica deve restare coerente con tutte le giornate chiuse.
+        $passiDef = [
+            ["statistiche", "Statistiche giocatori", function () use ($conn, $stagione, $ultimaChiusa) {
+                $n = agg_statistiche($conn, $stagione, $ultimaChiusa);
+                return "$n giocatori (fino alla giornata $ultimaChiusa)";
+            }],
+            ["generale", "Classifica generale", function () use ($conn, $stagione, $ultimaChiusa) {
+                $n = agg_generale($conn, $stagione, $ultimaChiusa);
+                return "$n squadre (fino alla giornata $ultimaChiusa)";
+            }],
+            ["top_flop", "Top 11 / Flop 11", function () use ($conn, $stagione, &$avvisi) {
+                $av = agg_top_flop($conn, $stagione);
+                foreach ($av as $a) $avvisi[] = $a;
+                return empty($av) ? "completi" : count($av) . " avvisi";
+            }],
+        ];
+        foreach ($passiDef as [$codice, $etichetta, $fn]) {
+            try {
+                $passi[] = ["codice" => $codice, "etichetta" => $etichetta, "ok" => true, "dettaglio" => $fn()];
+            } catch (Throwable $e) {
+                $passi[] = ["codice" => $codice, "etichetta" => $etichetta, "ok" => false, "errore" => $e->getMessage()];
+                $erroreAgg = "$etichetta: " . $e->getMessage()
+                           . " — voti e risultati della giornata sono stati ricalcolati ma le classifiche non sono allineate: rilanciare il ricalcolo correttivo.";
+                break;
+            }
+        }
+        $rilascia();
+    }
+
+    api_success([
+        "ok"                  => $erroreAgg === null,
+        "errore"              => $erroreAgg,
+        "modalita"            => $modalita,
+        "applicato"           => $modalita === "ricalcolo_chiusa" && $erroreAgg === null,
+        "applicabile"         => empty($partiteSaltate),
+        "stagione"            => $stagione,
+        "giornata"            => $giornata,
+        "ultima_chiusa"       => $ultimaChiusa,
+        "partite_elaborate"   => $partiteElaborate,
+        "partite_saltate"     => $partiteSaltate,
+        "confronto"           => $confronto,
+        "impatti_altre_competizioni" => $impatti,
+        "nota_altre_competizioni" => "Il ricalcolo correttivo non modifica Champions League, All Star Game, "
+            . "mercati e altri dati collegati: gli impatti elencati sono solo segnalati e andranno gestiti a parte.",
+        "passi"               => $passi,
+        "avvisi"              => $avvisi,
+        "warning"             => $warning,
+    ]);
 }
 
 api_success([

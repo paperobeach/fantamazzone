@@ -8,6 +8,8 @@
 // struttura degli articoli (NEW_CONTESTO_FISSO).
 //
 // Solo POST. Body: { stagione, utenza, password, tipo, azione, ... }
+// tipo = "parti": azione "elenco" | "salva" {parte, testo} (ulteriori istruzioni
+// per le 4 parti dell'articolo, tabella NEW_AI_ISTRUZIONI_PARTI).
 // ACCESSO: utenza con NEW_UTENZE.abilita_ai = 'Y', password verificata
 // lato server (vedi lib/AiAdmin.php).
 //
@@ -57,8 +59,8 @@ $azione = strtolower(trim((string) ($input["azione"] ?? "")));
 if (!art_tabelle_presenti($conn)) {
     api_error("Tabelle degli articoli AI mancanti: eseguire Script DB/NEW_AI_ARTICOLI.sql", 500);
 }
-if (!in_array($tipo, ["profili", "episodi", "fisso"], true)) {
-    api_error("Parametro 'tipo' non valido: usare 'profili', 'episodi' o 'fisso'", 400);
+if (!in_array($tipo, ["profili", "episodi", "fisso", "parti"], true)) {
+    api_error("Parametro 'tipo' non valido: usare 'profili', 'episodi', 'fisso' o 'parti'", 400);
 }
 if (!in_array($azione, ["elenco", "salva", "elimina"], true)) {
     api_error("Azione non valida: usare elenco, salva o elimina", 400);
@@ -73,6 +75,34 @@ function ai_ctx_utenze_note(): array
         if ($u !== "") $m[mb_strtolower($u)] = $u;
     }
     return $m;
+}
+
+// ============================================================
+// ULTERIORI ISTRUZIONI PER LE 4 PARTI DELL'ARTICOLO
+// ============================================================
+if ($tipo === "parti") {
+    if (!art_tabella_presente($conn, "NEW_AI_ISTRUZIONI_PARTI")) {
+        api_error("Tabella mancante: eseguire Script DB/migrazione_ai_istruzioni_parti.sql", 500);
+    }
+    if ($azione === "salva") {
+        $parte = (string) ($input["parte"] ?? "");
+        if (!isset(arp_parti()[$parte])) api_error("Parte dell'articolo non valida", 400);
+        $testo = trim((string) ($input["testo"] ?? ""));
+        if (mb_strlen($testo) > ARP_MAX_CARATTERI) api_error("Testo troppo lungo (massimo " . ARP_MAX_CARATTERI . " caratteri)", 400);
+        $st = mysqli_prepare($conn, "INSERT INTO NEW_AI_ISTRUZIONI_PARTI (parte, testo) VALUES (?, ?)
+                                     ON DUPLICATE KEY UPDATE testo = VALUES(testo)");
+        mysqli_stmt_bind_param($st, "ss", $parte, $testo);
+        if (!mysqli_stmt_execute($st)) api_error("Salvataggio non riuscito: " . mysqli_stmt_error($st), 500);
+        mysqli_stmt_close($st);
+    } elseif ($azione !== "elenco") {
+        api_error("Azione non valida: usare elenco o salva", 400);
+    }
+    $salvate = arp_istruzioni($conn);
+    $parti = [];
+    foreach (arp_parti() as $codice => $p) {
+        $parti[] = ["parte" => $codice, "titolo" => $p["titolo"], "base" => $p["base"], "testo" => $salvate[$codice] ?? ""];
+    }
+    api_success(["parti" => $parti, "max_caratteri" => ARP_MAX_CARATTERI]);
 }
 
 // ============================================================

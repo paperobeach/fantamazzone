@@ -472,6 +472,20 @@ CREATE TABLE `NEW_ARTICOLI_PAGINE` (
 -- --------------------------------------------------------
 
 --
+-- Struttura della tabella `NEW_AI_ISTRUZIONI_PARTI`
+-- Ulteriori istruzioni per le 4 parti degli articoli AI.
+--
+
+CREATE TABLE `NEW_AI_ISTRUZIONI_PARTI` (
+  `parte` varchar(20) NOT NULL COMMENT 'presentazione | svolgimento | conclusioni | prossima',
+  `testo` text NOT NULL,
+  `data_aggiornamento` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`parte`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Struttura della tabella `NEW_AI_JOBS`
 --
 

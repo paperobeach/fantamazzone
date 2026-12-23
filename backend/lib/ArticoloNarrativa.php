@@ -49,6 +49,7 @@ require_once __DIR__ . "/CalcolatoreVoti.php";   // regole correttive sui gol (a
 require_once __DIR__ . "/RosaStorico.php";
 require_once __DIR__ . "/PanchinaDettaglio.php";
 require_once __DIR__ . "/FormazioniChampions.php";
+require_once __DIR__ . "/ArticoloParti.php";   // struttura in 4 parti e relativi dati
 
 const ARN_RUOLI  = [1 => "P", 2 => "D", 3 => "C", 4 => "A"];
 const ARN_GIORNI = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"];
@@ -1296,6 +1297,9 @@ function arn_scheda($conn, array $inc, string $etichetta, array $ctx, int $dett)
     }
     unset($s);
 
+    $cruciale = arp_momento_cruciale($inc, $giocatori, $slotsOrd, $nomi,
+        !empty($ctx["fasce"]) ? $ctx["fasce"] : null);
+
     // Aggiornamento: mostro SOLO i momenti con un bonus/malus importante (o con un sorpasso)
     $maxSlot = $dett >= 2 ? max(3, (int) art_cfg("sequenza_max_slot", 8)) : max(2, (int) art_cfg("sequenza_max_slot_compatta", 4));
     $nImpTot = 0;
@@ -1318,9 +1322,10 @@ function arn_scheda($conn, array $inc, string $etichetta, array $ctx, int $dett)
         $ev = [];
         foreach ([$idA, $idB] as $id) {
             foreach (array_slice($s["imp"][$id], 0, 4) as $p) {
-                $t = $p["nome"] . " (" . $nomi[$id] . ($p["ufficio"] ? ", riserva d'ufficio" : "") . ($p["big"] ? ", big " . $p["crediti"] . " cr" : "") . ") "
+                $t = $p["nome"] . " (" . $nomi[$id] . ($p["ufficio"] ? ", riserva d'ufficio" : "") . ") "
                    . arn_bonus_importanti($p) . ", fantavoto " . arn_n($p["totale"]);
                 if (!$p["ufficio"] && abs($p["totale"] - $p["voto"]) > 0.001) $t .= " (voto " . arn_n($p["voto"]) . ", bonus/malus netti " . ($p["totale"] - $p["voto"] > 0 ? "+" : "") . arn_n($p["totale"] - $p["voto"]) . ")";
+                if ($p["crediti"] > 0 && ($p["reti"] >= 2 || $p["esp"] > 0 || $p["rig_sba"] > 0)) $t .= ", CITA IL COSTO: " . $p["crediti"] . " crediti";
                 if ($p["subentrato"]) $t .= ", subentrato" . ($p["sostituisce"] ? " a " . $p["sostituisce"] : "");
                 $ev[] = $t;
             }
@@ -1460,6 +1465,30 @@ function arn_scheda($conn, array $inc, string $etichetta, array $ctx, int $dett)
         $t .= $sorpassi > 0 ? "; sorpassi durante la giornata: $sorpassi (ultimo: $ultimoSorpasso)\n" : "; nessun sorpasso: sempre davanti la stessa squadra\n";
     }
     if ($righeFatti) $t .= "  Fortuna e sfortuna:\n" . implode("\n", $righeFatti) . "\n";
+
+    // ---- dati per la struttura in 4 parti ----
+    $blocchi = [];
+    try {
+        [$posDopo, $ptDopo] = arn_classifica_a($ctx["ris"], $giornata);
+        $blocchi = array_merge(
+            [arp_periodo($ctx["slots"])],
+            $cruciale,
+            arp_mercato($stagione, $giornata, $giocatori, $ctx["vsa"], $nomi, $ctx["sq"]),
+            arp_panchina($form, $giocatori, $ctx["vsa"], $nomi)
+        );
+        foreach ($nomi as $id => $nome) {
+            if (!isset($posDopo[$id])) continue;
+            $prima = $ctx["pos_prima"][$id] ?? null;
+            $blocchi[] = "CLASSIFICA DOPO LA GIORNATA: $nome " . $posDopo[$id] . "° con " . $ptDopo[$id] . " pt"
+                       . ($prima !== null ? " (era {$prima}°)" : "");
+        }
+        $blocchi = array_merge($blocchi,
+            arp_precedenti_classifica($stagione, $giornata, $posDopo, $nomi, $ctx["sq"]),
+            arp_prossima($conn, $stagione, $giornata, $posDopo, $ptDopo, $nomi, $ctx["sq"]));
+    } catch (Throwable $e) {
+        error_log("ArticoloNarrativa/parti: " . $e->getMessage());
+    }
+    foreach ($blocchi as $b) if ($b !== "") $t .= "  " . $b . "\n";
 
     return ["testo" => rtrim($t), "fatti" => $fatti, "n_slot" => count($slotsOrd), "n_subentri" => $nSub,
             "n_big_flop" => $nFlop, "n_assenti" => $nAss, "storico" => $sc ? 1 : 0, "sorpassi" => $sorpassi,
@@ -1725,7 +1754,7 @@ function arn_costruisci($conn, int $stagione, int $giornata, array $incontri, ar
             error_log("ArticoloNarrativa/fasce: " . $e->getMessage());
         }
         $ctx["slots"] = arn_slots($stagione, $ctx["g_serie_a"]);
-        $maxCar = max(2000, (int) art_cfg("max_caratteri_schede", 18000));
+        $maxCar = max(2000, (int) art_cfg("max_caratteri_schede_4parti", 36000));
         $testo = "";
         $schede = [];
         foreach ([2, 1, 0] as $dett) {

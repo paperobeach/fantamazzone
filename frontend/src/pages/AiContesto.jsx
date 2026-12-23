@@ -6,6 +6,7 @@ import {
   AiCredenziali, Avviso, BTN_PRIMARY, BTN_SECONDARY, BTN_DANGER,
 } from '../components/AiUi'
 import { dataEstesa } from './Gazzetta'
+import AiPartiArticolo from '../components/AiPartiArticolo'
 import { Save, Trash2, Plus, ArrowLeft, CheckCircle2, AlertTriangle } from 'lucide-react'
 
 // ============================================================
@@ -199,12 +200,14 @@ export default function AiContesto() {
       {sbloccato && (
         <div className="max-w-3xl space-y-4">
           <TabBar
-            tabs={[{ value: 'profili', label: 'Profili' }, { value: 'episodi', label: 'Episodi' }, { value: 'fisso', label: 'Contesto fisso' }]}
+            tabs={[{ value: 'profili', label: 'Profili' }, { value: 'episodi', label: 'Episodi' }, { value: 'fisso', label: 'Contesto fisso' }, { value: 'parti', label: 'Parti dell’articolo' }]}
             active={tab} onChange={cambiaTab}
           />
 
           {msg && <Avviso tono="green" icona={CheckCircle2}>{msg}</Avviso>}
           {errore && <Avviso tono="red">{errore}</Avviso>}
+
+          {tab === 'parti' && <AiPartiArticolo chiama={chiama} />}
 
           {/* ───────── PROFILI ───────── */}
           {tab === 'profili' && !formP && (

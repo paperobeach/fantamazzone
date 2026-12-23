@@ -120,7 +120,7 @@ if ($azione === "stato") {
     api_success(art_job_avanza($conn, $job));
 }
 
-@set_time_limit($formato === "edizione" ? 300 : 180);
+@set_time_limit(300);
 
 $prompt = art_costruisci($conn, $stagione, $giornata, ["formato" => $formato, "contesto_giornata" => $contestoGiornata]);
 if (isset($prompt["errore"])) {

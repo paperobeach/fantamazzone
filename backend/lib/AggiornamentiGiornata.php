@@ -24,6 +24,8 @@
 // id_squadra = squadra, esattamente come faceva il vecchio sito.
 // ============================================================
 
+require_once __DIR__ . '/RosaStorico.php';
+
 // Composizione Top/Flop 11 (modulo 1-3-4-3): ruolo => numero giocatori
 const TOPFLOP_COMPOSIZIONE = [1 => 1, 2 => 3, 3 => 4, 4 => 3];
 
@@ -57,7 +59,7 @@ function agg_esegui($conn, string $sql, string $contesto): void
 // STATISTICHE giocatori
 //
 // Una riga per giocatore (come il vecchio sito: giocatori con
-// NEW_GIOCATORI.flag <> 1 che hanno almeno una riga in NEW_VOTI).
+// flag <> 1, ceduti compresi, che hanno almeno una riga in NEW_VOTI).
 //   giocate = SUM(giocata)
 //   media   = SUM(totale) / giocate   (0 se non ha mai giocato)
 //   golf    = SUM(reti)    gol fatti
@@ -74,16 +76,19 @@ function agg_statistiche($conn, int $stagione, int $giornata): int
 {
     agg_esegui($conn, "DELETE FROM NEW_STATISTICHE WHERE stagione = $stagione", "Pulizia statistiche");
 
+    // Anagrafica storica: anche i giocatori ceduti restano nelle statistiche
+    $anagrafica = rs_sql_anagrafica($stagione);
+
     $sql = "INSERT INTO NEW_STATISTICHE
               (stagione, id_squadra, squadra, logo, id_giocatore, giocatore,
                giocate, media, golf, gols, ammonizioni, espulsioni,
                rigores, rigorep, autogol, ruolo, assist)
             SELECT
-              a.stagione, u.id_squadra, s.nome, s.logo, a.id_giocatore, g.descrizione,
+              a.stagione, u.id_squadra, s.nome, s.logo, a.id_giocatore, COALESCE(g.descrizione, b.nome),
               a.giocate,
               CASE WHEN a.giocate > 0 THEN ROUND(a.totale / a.giocate, 2) ELSE 0 END,
               a.reti, a.retis, a.ammonizioni, a.espulsioni,
-              a.rigores, a.rigorep, a.autogol, g.ruolo, a.assist
+              a.rigores, a.rigorep, a.autogol, COALESCE(g.ruolo, b.ruolo), a.assist
             FROM (
               SELECT stagione, id_giocatore,
                      MAX(giornata)      AS ultima,
@@ -103,8 +108,12 @@ function agg_statistiche($conn, int $stagione, int $giornata): int
             ) a
             JOIN NEW_VOTI u     ON u.stagione = a.stagione AND u.id_giocatore = a.id_giocatore
                                AND u.giornata = a.ultima
-            JOIN NEW_GIOCATORI g ON g.id = a.id_giocatore AND g.stagione = a.stagione AND g.flag <> 1
-            JOIN NEW_SQUADRE s   ON s.id = u.id_squadra   AND s.stagione = a.stagione";
+            LEFT JOIN $anagrafica g ON g.id = a.id_giocatore AND g.stagione = a.stagione
+            LEFT JOIN NEW_GIOCATORI_BASE_ASTA b ON b.id_giocatore = a.id_giocatore AND b.stagione = a.stagione
+            JOIN NEW_SQUADRE s   ON s.id = u.id_squadra   AND s.stagione = a.stagione
+            WHERE COALESCE(g.ruolo, b.ruolo) IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM NEW_GIOCATORI x
+                              WHERE x.stagione = a.stagione AND x.id = a.id_giocatore AND x.flag = 1)";
     agg_esegui($conn, $sql, "Ricostruzione statistiche");
 
     $n = query_one("SELECT COUNT(*) AS n FROM NEW_STATISTICHE WHERE stagione = $stagione");
@@ -253,16 +262,18 @@ function agg_statistiche_champions($conn, int $stagione, int $giornata): int
 {
     agg_esegui($conn, "DELETE FROM NEW_STATISTICHE_CHAMP WHERE stagione = $stagione", "Pulizia statistiche Champions");
 
+    $anagrafica = rs_sql_anagrafica($stagione);
+
     $sql = "INSERT INTO NEW_STATISTICHE_CHAMP
               (stagione, id_squadra, squadra, logo, id_giocatore, giocatore,
                giocate, media, golf, gols, ammonizioni, espulsioni,
                rigores, rigorep, autogol, ruolo, assist)
             SELECT
-              a.stagione, u.id_squadra, s.nome, s.logo, a.id_giocatore, g.descrizione,
+              a.stagione, u.id_squadra, s.nome, s.logo, a.id_giocatore, COALESCE(g.descrizione, b.nome),
               a.giocate,
               CASE WHEN a.giocate > 0 THEN ROUND(a.totale / a.giocate, 2) ELSE 0 END,
               a.reti, a.retis, a.ammonizioni, a.espulsioni,
-              a.rigores, a.rigorep, a.autogol, g.ruolo, a.assist
+              a.rigores, a.rigorep, a.autogol, COALESCE(g.ruolo, b.ruolo), a.assist
             FROM (
               SELECT v.stagione, v.id_giocatore,
                      MAX(v.giornata)      AS ultima,
@@ -285,8 +296,12 @@ function agg_statistiche_champions($conn, int $stagione, int $giornata): int
             ) a
             JOIN NEW_VOTI_CHAMP u ON u.stagione = a.stagione AND u.id_giocatore = a.id_giocatore
                                  AND u.giornata = a.ultima
-            JOIN NEW_GIOCATORI g ON g.id = a.id_giocatore AND g.stagione = a.stagione AND g.flag <> 1
-            JOIN NEW_SQUADRE s   ON s.id = u.id_squadra   AND s.stagione = a.stagione";
+            LEFT JOIN $anagrafica g ON g.id = a.id_giocatore AND g.stagione = a.stagione
+            LEFT JOIN NEW_GIOCATORI_BASE_ASTA b ON b.id_giocatore = a.id_giocatore AND b.stagione = a.stagione
+            JOIN NEW_SQUADRE s   ON s.id = u.id_squadra   AND s.stagione = a.stagione
+            WHERE COALESCE(g.ruolo, b.ruolo) IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM NEW_GIOCATORI x
+                              WHERE x.stagione = a.stagione AND x.id = a.id_giocatore AND x.flag = 1)";
     agg_esegui($conn, $sql, "Ricostruzione statistiche Champions");
 
     $n = query_one("SELECT COUNT(*) AS n FROM NEW_STATISTICHE_CHAMP WHERE stagione = $stagione");

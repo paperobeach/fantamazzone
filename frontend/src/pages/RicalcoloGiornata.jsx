@@ -190,9 +190,10 @@ export default function RicalcoloGiornata() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-3 gap-3 mb-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
                   <Riepilogo label="Partite cambiate" value={`${conf.partite.cambiate}/${conf.partite.partite.length}`} />
                   <Riepilogo label="Esiti cambiati" value={conf.partite.cambiano_esito} />
+                  <Riepilogo label="Squadre con modificatori cambiati" value={conf.partite.modificatori_cambiati} />
                   <Riepilogo label="Giocatori modificati" value={conf.giocatori.riepilogo.modificate + conf.giocatori.riepilogo.nuove + conf.giocatori.riepilogo.rimosse} />
                 </div>
 
@@ -229,6 +230,19 @@ export default function RicalcoloGiornata() {
                     </table>
                   </div>
                 )}
+
+                {/* Composizione del punteggio delle partite che cambiano */}
+                {partiteCambiate.map((p, i) => (
+                  <div key={i} className="rounded-lg border border-white/5 bg-white/[0.02] p-3 mb-3">
+                    <p className="text-sm text-slate-300 mb-2">
+                      {p.casa} - {p.ospite}
+                      {p.cambia_modificatori && <span className="ml-2 text-xs text-gold-400">cambiano i modificatori</span>}
+                    </p>
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      {p.dettaglio_punteggio.map(s => <Composizione key={s.squadra} squadra={s} />)}
+                    </div>
+                  </div>
+                ))}
 
                 {/* Classifica */}
                 <h4 className="text-xs uppercase tracking-widest text-slate-500 mb-2">
@@ -411,6 +425,32 @@ function Riepilogo({ label, value }) {
     <div className="rounded-lg border border-white/5 bg-white/[0.02] px-3 py-2">
       <p className="text-[10px] uppercase tracking-widest text-slate-500">{label}</p>
       <p className="text-lg font-bold text-white">{value}</p>
+    </div>
+  )
+}
+
+// Punti giocatori + modificatori di una squadra, prima e dopo; evidenzia le voci cambiate
+function Composizione({ squadra }) {
+  return (
+    <div className="min-w-0">
+      <table className="w-full text-xs tabular-nums">
+        <thead>
+          <tr className="text-slate-500">
+            <th className="text-left font-medium py-1">{squadra.squadra}</th>
+            <th className="text-right font-medium">Prima</th>
+            <th className="text-right font-medium">Dopo</th>
+          </tr>
+        </thead>
+        <tbody>
+          {squadra.voci.map(v => (
+            <tr key={v.voce} className={v.cambiato ? 'bg-gold-500/10 text-gold-100 font-semibold' : 'text-slate-500'}>
+              <td className="py-0.5 px-1">{v.etichetta}</td>
+              <td className="text-right">{fmt(v.prima)}</td>
+              <td className="text-right pr-1">{fmt(v.dopo)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }

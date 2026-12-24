@@ -141,6 +141,7 @@ require_once __DIR__ . "/../lib/ChampionsSupplementari.php";
 require_once __DIR__ . "/../lib/AllStarGame.php";
 require_once __DIR__ . "/../lib/AggiornamentiGiornata.php";
 require_once __DIR__ . "/../lib/ImpattiRicalcolo.php";
+require_once __DIR__ . "/../lib/RosaStorico.php";
 
 mysqli_set_charset($conn, "utf8mb4");
 
@@ -354,14 +355,29 @@ function carica_stat_giocatore($conn, int $stagione, int $giornata, int $idGioca
 // ------------------------------------------------------------
 function carica_formazione($conn, int $stagione, int $giornata, int $idSquadra, array &$warning, array &$nonGiocanti, int $maxSostituzioniMovimento, int $maxSostituzioniPortiere, array $configUfficio, string $tabellaFormazioni = "NEW_FORMAZIONI"): array
 {
-    $tutti = query_all("SELECT f.ID_GIOCATORE AS id_giocatore, f.MAGLIA AS maglia, g.ruolo, g.descrizione
+    // Anagrafica STORICA: un giocatore ceduto dopo la giornata non è più in
+    // NEW_GIOCATORI ma deve restare nella formazione che ha giocato.
+    $anagrafica = rs_sql_anagrafica($stagione);
+    $tutti = query_all("SELECT f.ID_GIOCATORE AS id_giocatore, f.MAGLIA AS maglia,
+                               COALESCE(g.ruolo, b.ruolo) AS ruolo,
+                               COALESCE(g.descrizione, b.nome, CONCAT('Giocatore ', f.ID_GIOCATORE)) AS descrizione
                         FROM $tabellaFormazioni f
-                        JOIN NEW_GIOCATORI g ON g.id = f.ID_GIOCATORE AND g.stagione = f.STAGIONE
+                        LEFT JOIN $anagrafica g ON g.id = f.ID_GIOCATORE AND g.stagione = f.STAGIONE
+                        LEFT JOIN NEW_GIOCATORI_BASE_ASTA b ON b.id_giocatore = f.ID_GIOCATORE AND b.stagione = f.STAGIONE
                         WHERE f.STAGIONE = $stagione AND f.ID_SQUADRA = $idSquadra AND f.GIORNATA = $giornata
                         ORDER BY f.MAGLIA");
 
     $titolari = array_values(array_filter($tutti, fn($r) => (int) $r['maglia'] >= 1 && (int) $r['maglia'] <= 11));
     $panchina = array_values(array_filter($tutti, fn($r) => (int) $r['maglia'] > 11));
+
+    // Nel ricalcolo correttivo un giocatore senza anagrafica farebbe perdere dati
+    // già salvati: la partita viene dichiarata non calcolabile.
+    global $correttivo;
+    foreach ($tutti as $r) {
+        if ($correttivo && (int) $r['ruolo'] === 0) {
+            throw new Exception("Anagrafica non trovata per il giocatore {$r['id_giocatore']} (squadra $idSquadra, giornata $giornata)");
+        }
+    }
 
     if (count($titolari) === 0) {
         throw new Exception("Formazione titolare assente per la squadra $idSquadra alla giornata $giornata");
@@ -681,6 +697,8 @@ try {
                 'casa' => $idCasa, 'ospite' => $idOspite,
                 'ft_casa' => $risultato['casa']['totale_squadra'], 'ft_ospite' => $risultato['ospite']['totale_squadra'],
                 'golf_casa' => $golfCasa, 'golf_ospite' => $golfOspite,
+                'mod_casa'   => rc_modificatori_nuovi($risultato['casa'], $fattoreCampoCasa),
+                'mod_ospite' => rc_modificatori_nuovi($risultato['ospite'], 0),
             ];
         }
         $scriviCampionato(fn() => salvaRigaRisultato(
@@ -798,6 +816,8 @@ try {
                 'golf_casa' => $golfCasa, 'golf_ospite' => $golfOspite,
                 'passa_casa'   => champions_colonne_extra($extra, $idCasa, $idOspite, $idCasa)['passa'],
                 'passa_ospite' => champions_colonne_extra($extra, $idCasa, $idOspite, $idOspite)['passa'],
+                'mod_casa'   => rc_modificatori_nuovi($risultato['casa'], $fattoreCampoCasa),
+                'mod_ospite' => rc_modificatori_nuovi($risultato['ospite'], 0),
             ];
         }
         $scriviAltre(fn() => salvaRigaRisultatoChampions(
@@ -895,6 +915,8 @@ try {
                     'golf_casa' => $golfCasa, 'golf_ospite' => $golfOspite,
                     'passa_casa'   => champions_colonne_extra($extra, $idCasa, $idOspite, $idCasa)['passa'],
                     'passa_ospite' => champions_colonne_extra($extra, $idCasa, $idOspite, $idOspite)['passa'],
+                    'mod_casa'   => rc_modificatori_nuovi($risultato['casa'], $fattoreCampoCasa),
+                    'mod_ospite' => rc_modificatori_nuovi($risultato['ospite'], 0),
                 ];
             }
             $scriviAltre(fn() => asg_salva_riga_risultato(

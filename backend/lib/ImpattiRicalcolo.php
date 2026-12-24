@@ -28,6 +28,7 @@
 require_once __DIR__ . "/ChampionsCalendario.php";
 require_once __DIR__ . "/FormazioniChampions.php";
 require_once __DIR__ . "/AllStarGame.php";
+require_once __DIR__ . "/RosaStorico.php";
 
 /** Numero massimo di righe di dettaglio giocatori restituite dall'anteprima. */
 const RC_MAX_DETTAGLIO_GIOCATORI = 300;
@@ -72,11 +73,64 @@ function rc_nomi_giocatori(int $stagione, array $ids): array
     $ids = array_values(array_unique(array_filter(array_map("intval", $ids), fn($i) => $i > 0)));
     $out = [];
     if (!$ids) return $out;
-    foreach (query_all("SELECT id, descrizione FROM NEW_GIOCATORI
-                        WHERE stagione = $stagione AND id IN (" . implode(",", $ids) . ")") as $r) {
+    $lista = implode(",", $ids);
+    // Prima il listone d'asta, poi l'anagrafica storica (rosa + svincolati), che prevale
+    foreach (query_all("SELECT id_giocatore AS id, nome AS descrizione FROM NEW_GIOCATORI_BASE_ASTA
+                        WHERE stagione = $stagione AND id_giocatore IN ($lista)") as $r) {
+        $out[(int) $r["id"]] = trim((string) $r["descrizione"]);
+    }
+    foreach (query_all("SELECT g.id, g.descrizione FROM " . rs_sql_anagrafica($stagione) . " g
+                        WHERE g.id IN ($lista)") as $r) {
         $out[(int) $r["id"]] = trim((string) $r["descrizione"]);
     }
     return $out;
+}
+
+// ------------------------------------------------------------
+// Composizione del punteggio di squadra (giocatori + modificatori)
+// ------------------------------------------------------------
+
+const RC_VOCI_PUNTEGGIO = [
+    "giocatori"    => "Punti giocatori",
+    "difesa"       => "Mod. difesa (avversaria)",
+    "centrocampo"  => "Mod. centrocampo",
+    "attacco"      => "Mod. attacco",
+    "fattore_casa" => "Fattore casa",
+];
+
+/** Valori ricalcolati, arrotondati come vengono salvati a DB. */
+function rc_modificatori_nuovi(array $r, int $fattoreCampo): array
+{
+    return [
+        "giocatori"    => round((float) $r["totale_giocatori"], 2),
+        "difesa"       => -(int) round(-$r["modificatori"]["difesa"]),
+        "centrocampo"  => round((float) $r["modificatori"]["centrocampo"], 1),
+        "attacco"      => round((float) $r["modificatori"]["attacco"], 1),
+        "fattore_casa" => $fattoreCampo,
+    ];
+}
+
+/**
+ * Confronta una riga risultati a DB con i valori ricalcolati.
+ * @return array ['voci' => [...], 'mod_cambiati' => bool]
+ */
+function rc_confronto_modificatori(array $vecchia, array $nuovo): array
+{
+    $prima = [
+        "giocatori"    => isset($vecchia["ptotale"]) ? (float) $vecchia["ptotale"] : null,
+        "difesa"       => -(int) ($vecchia["modificatore_a"] ?? 0),
+        "centrocampo"  => (float) ($vecchia["mod_cc"] ?? 0),
+        "attacco"      => (float) ($vecchia["mod_att"] ?? 0),
+        "fattore_casa" => (int) ($vecchia["fattore_campo"] ?? 0),
+    ];
+    $voci = [];
+    $modCambiati = false;
+    foreach (RC_VOCI_PUNTEGGIO as $k => $etichetta) {
+        $cambiato = $prima[$k] !== null && abs($prima[$k] - $nuovo[$k]) > RC_TOLLERANZA_PUNTEGGIO_1DEC;
+        if ($cambiato && $k !== "giocatori") $modCambiati = true;
+        $voci[] = ["voce" => $k, "etichetta" => $etichetta, "prima" => $prima[$k], "dopo" => $nuovo[$k], "cambiato" => $cambiato];
+    }
+    return ["voci" => $voci, "mod_cambiati" => $modCambiati];
 }
 
 // ------------------------------------------------------------
@@ -91,7 +145,7 @@ function rc_confronto_partite(int $stagione, int $giornata, array $nuove): array
 {
     $nomi = rc_nomi_squadre($stagione);
     $vecchi = [];
-    foreach (query_all("SELECT id_squadra, ftotale, golf, gols FROM NEW_RISULTATI
+    foreach (query_all("SELECT * FROM NEW_RISULTATI
                         WHERE stagione = $stagione AND giornata = $giornata") as $r) {
         $vecchi[(int) $r["id_squadra"]] = $r;
     }
@@ -99,6 +153,7 @@ function rc_confronto_partite(int $stagione, int $giornata, array $nuove): array
     $out = [];
     $cambiate = 0;
     $cambianoEsito = 0;
+    $modificatoriCambiati = 0;
     foreach ($nuove as $p) {
         $c = $p["casa"];
         $o = $p["ospite"];
@@ -126,6 +181,17 @@ function rc_confronto_partite(int $stagione, int $giornata, array $nuove): array
         $cambiaEsito = $prima !== null
             && rc_segno($prima["golf_casa"], $prima["golf_ospite"]) !== rc_segno($dopo["golf_casa"], $dopo["golf_ospite"]);
 
+        $dettaglio = [];
+        $modPartita = false;
+        foreach ([[$c, "mod_casa"], [$o, "mod_ospite"]] as [$id, $chiave]) {
+            if (!isset($vecchi[$id])) continue;
+            $cm = rc_confronto_modificatori($vecchi[$id], $p[$chiave]);
+            if ($cm["mod_cambiati"]) { $modPartita = true; $modificatoriCambiati++; }
+            if (array_filter($cm["voci"], fn($v) => $v["cambiato"])) $cambiata = true;
+            $dettaglio[] = ["squadra" => $nomi[$id] ?? "Squadra $id", "voci" => $cm["voci"],
+                            "mod_cambiati" => $cm["mod_cambiati"]];
+        }
+
         if ($cambiata) $cambiate++;
         if ($cambiaEsito) $cambianoEsito++;
         $out[] = [
@@ -137,9 +203,12 @@ function rc_confronto_partite(int $stagione, int $giornata, array $nuove): array
             "dopo"         => $dopo,
             "cambiata"     => $cambiata,
             "cambia_esito" => $cambiaEsito,
+            "cambia_modificatori"  => $modPartita,
+            "dettaglio_punteggio"  => $dettaglio,
         ];
     }
-    return ["partite" => $out, "cambiate" => $cambiate, "cambiano_esito" => $cambianoEsito];
+    return ["partite" => $out, "cambiate" => $cambiate, "cambiano_esito" => $cambianoEsito,
+            "modificatori_cambiati" => $modificatoriCambiati];
 }
 
 // ------------------------------------------------------------
@@ -357,7 +426,7 @@ function rc_impatto(string $competizione, string $livello, string $titolo, array
 function rc_righe_competizione(string $tabella, string $colSquadra, int $stagione, int $giornata): array
 {
     $out = [];
-    foreach (query_all("SELECT $colSquadra AS id_squadra, ftotale, golf, gols, passa, supp_giocati, rig_giocati
+    foreach (query_all("SELECT *, $colSquadra AS id_squadra
                         FROM $tabella WHERE stagione = $stagione AND giornata = $giornata") as $r) {
         $out[(int) $r["id_squadra"]] = $r;
     }
@@ -402,7 +471,18 @@ function rc_confronta_competizione(array $nuove, array $vecchie, array $nomi): a
         $golCambiano = $vGc !== $nGc || $vGo !== $nGo;
         $esito = rc_segno($vGc, $vGo) !== rc_segno($nGc, $nGo) || $vPc !== $nPc || $vPo !== $nPo;
 
-        if ($punteggio || $golCambiano || $esito) {
+        $righeMod = [];
+        foreach ([[$c, $nc, "mod_casa"], [$o, $no, "mod_ospite"]] as [$id, $nome, $chiave]) {
+            $cm = rc_confronto_modificatori($vecchie[$id], $p[$chiave]);
+            if (!$cm["mod_cambiati"]) continue;
+            $parti = [];
+            foreach ($cm["voci"] as $v) {
+                if ($v["cambiato"] && $v["voce"] !== "giocatori") $parti[] = "{$v['etichetta']} {$v['prima']} → {$v['dopo']}";
+            }
+            $righeMod[] = "Modificatori $nome$et: " . implode(", ", $parti);
+        }
+
+        if ($punteggio || $golCambiano || $esito || $righeMod) {
             $cambiaPunteggio = true;
             if ($esito) $cambiaEsito = true;
             $s = "$nc - $no$et: risultato $vGc-$vGo → $nGc-$nGo";
@@ -410,7 +490,9 @@ function rc_confronta_competizione(array $nuove, array $vecchie, array $nomi): a
                 $s .= "; passaggio del turno cambia";
             }
             if (!$golCambiano && !$esito) $s = "$nc - $no$et: cambiano i punteggi, non il risultato ($vGc-$vGo)";
+            if (!$punteggio && !$golCambiano && !$esito) $s = "$nc - $no$et: stesso totale, ma cambiano i modificatori";
             $diff[] = $s;
+            array_push($diff, ...$righeMod);
         }
     }
     return [

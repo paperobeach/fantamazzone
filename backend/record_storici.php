@@ -5,7 +5,7 @@
 //     &ruolo=0..4               (0 = tutti i reparti, default 0)
 //     &max=3..50                (righe per classifica, default 50)
 //
-// Record storici dei giocatori (Dashboard lega > Record storici), su tutte
+// Record storici dei giocatori (Dashboard lega > Record giocatori), su tutte
 // le stagioni. Risposta:
 // {
 //   competizione, ruolo, stagioni: [..], min_presenze: { carriera, stagione },

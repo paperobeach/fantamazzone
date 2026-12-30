@@ -382,7 +382,8 @@ export const getFormazioneContesto = (stagione, giornata, id_squadra) =>
 
 // Avversaria di Serie A e casa/trasferta di ogni giocatore della rosa per la giornata:
 // { giornata_serie_a, giocatori: [{ id_giocatore, serie_a, avversaria, casa, data, ora }] }
-// (avversaria/casa = null se la squadra del giocatore non gioca nella giornata)
+// (avversaria/casa = null se la squadra del giocatore non gioca nella giornata),
+// con fantamedia stagionale (null se ancora senza voti) e presenze
 export const getAvversarieSerieA = (stagione, giornata, id_squadra) =>
   get('formazioni.php', { stagione, giornata, id_squadra, modo: 'avversarie' })
 
@@ -850,6 +851,13 @@ export const getDashboardLegaProssima = (stagione, competizione = 'CAMP') =>
 // competizione: 'CAMP' | 'CHAMP'; ruolo: 0 = tutti, 1..4 = reparto.
 export const getRecordStorici = (competizione = 'CAMP', ruolo = 0) =>
   get('record_storici.php', { competizione, ruolo })
+
+// Record delle squadre su tutte le stagioni (posizioni 1..10). competizione: 'CAMP' | 'CHAMP'.
+export const getRecordSquadre = (competizione = 'CAMP') =>
+  get('record_squadre.php', { competizione })
+
+// Bilancio delle squadre su tutte le stagioni: quote versate, premi, saldo e andamento (euro).
+export const getAnalisiFinanziaria = () => get('analisi_finanziaria.php')
 
 
 // ── Mercato (prima finestra di riparazione, svincolati) ──────────────────

@@ -965,6 +965,8 @@ export default function GestisciRegoleCalcolo() {
                       <p className="text-[11px] text-slate-700 mt-2 max-w-md">
                         Se attivo, la formazione si può inserire o modificare fino a un minuto prima dell'inizio della
                         prima partita di Serie A della giornata. Le formazioni tornano modificabili una volta chiusa la giornata.
+                        Alle squadre che non l'hanno inserita entro il limite viene assegnata in automatico la formazione
+                        della giornata precedente.
                       </p>
                       <label className="flex items-center gap-2 text-sm text-slate-300 cursor-pointer mt-4">
                         <input

@@ -55,7 +55,8 @@ export function FormazioneAllStarGame({ stagione, giornata, idSquadra, ctx, onRe
     return (ctx.rosa ?? []).map(p => {
       const a = perId.get(Number(p.id))
       const base = { ...p, squadra_asg: p.squadra }
-      return a ? { ...base, serie_a: a.serie_a, avversaria: a.avversaria, casa: a.casa, data: a.data, ora: a.ora } : base
+      return a ? { ...base, serie_a: a.serie_a, avversaria: a.avversaria, casa: a.casa, data: a.data, ora: a.ora,
+        fantamedia: a.fantamedia ?? null, presenze: a.presenze ?? 0 } : base
     })
   }, [ctx.rosa, ctx.avversarie])
 

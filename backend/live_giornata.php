@@ -30,6 +30,7 @@ require_once __DIR__ . "/lib/StatoGiornata.php";
 require_once __DIR__ . "/lib/FormazioniChampions.php";
 require_once __DIR__ . "/lib/ClassificheLive.php";
 require_once __DIR__ . "/lib/AllStarGame.php";
+require_once __DIR__ . "/lib/FormazioniAutomatiche.php";
 
 $stagione = param_int("stagione");
 $stato    = sg_stato_corrente($stagione);
@@ -38,6 +39,8 @@ if (!$stato["in_corso"]) {
     api_success(["stato" => $stato, "partite" => [], "champions" => null, "all_star_game" => null, "classifiche" => null, "simulazione_calcolata_il" => null, "provvisori" => 0, "manuali" => 0]);
 }
 $giornata = $stato["giornata"];
+// Squadre senza formazione a giornata iniziata: vale quella della giornata precedente
+fa_inserisci_mancanti($stagione);
 
 $rows = query_all("SELECT c.posizione, c.squadra AS id_squadra, s.nome AS nome_squadra, s.logo
                    FROM NEW_CALENDARIO c

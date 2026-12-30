@@ -142,6 +142,7 @@ require_once __DIR__ . "/../lib/AllStarGame.php";
 require_once __DIR__ . "/../lib/AggiornamentiGiornata.php";
 require_once __DIR__ . "/../lib/ImpattiRicalcolo.php";
 require_once __DIR__ . "/../lib/RosaStorico.php";
+require_once __DIR__ . "/../lib/FormazioniAutomatiche.php";
 
 mysqli_set_charset($conn, "utf8mb4");
 
@@ -210,6 +211,10 @@ try {
 } catch (Throwable $e) {
     api_error($e->getMessage(), 400);
 }
+
+// Squadre senza formazione a giornata iniziata: vale quella della giornata precedente
+// (lib/FormazioniAutomatiche.php). Mai nel ricalcolo di una giornata già chiusa.
+$formazioniAuto = $correttivo ? [] : fa_inserisci_mancanti($stagione);
 
 // I limiti di sostituzione, la soglia del fattore casa e le fasce
 // gol-da-punteggio sono parametri di stagione generici (vedi
@@ -594,6 +599,10 @@ foreach ($righeCalendario as $r) {
 }
 
 $warning          = [];
+foreach ($formazioniAuto as $fa) {
+    $warning[] = "Squadra {$fa['id_squadra']}: formazione non inserita, schierata automaticamente quella della giornata {$fa['da_giornata']}"
+               . ($fa['sostituiti'] > 0 ? " ({$fa['sostituiti']} titolari non più in rosa sostituiti)" : "");
+}
 $partiteElaborate = 0;
 $partiteSaltate    = [];
 $championsElaborate = 0;

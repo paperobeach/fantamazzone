@@ -38,6 +38,7 @@ require_once __DIR__ . "/lib/FormazioniBlocco.php";
 require_once __DIR__ . "/lib/FormazioniChampions.php";
 require_once __DIR__ . "/lib/PanchinaDettaglio.php";
 require_once __DIR__ . "/lib/RosaStorico.php";
+require_once __DIR__ . "/lib/FormazioniAutomatiche.php";
 
 $stagione    = param_int("stagione");
 $giornata    = param_int("giornata");
@@ -108,6 +109,8 @@ function dp_solo_formazione(int $stagione, int $giornata, int $id_casa, int $id_
 // corso è consultabile da "LIVE Giornata in corso", live_dettaglio.php)
 if (!sg_risultati_pubblici($stagione, $giornata)) {
     // Giornata non chiusa: niente risultati, ma la formazione sì
+    // Squadre senza formazione a giornata iniziata: vale quella della giornata precedente
+    fa_inserisci_mancanti($stagione);
     if ($id_squadra !== null && $id_ospite_req !== null) {
         api_success(dp_solo_formazione($stagione, $giornata, $id_squadra, $id_ospite_req, $champ));
     }

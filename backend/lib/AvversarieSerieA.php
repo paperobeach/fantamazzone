@@ -4,7 +4,8 @@
 //
 // Per l'inserimento formazione: per ogni giocatore della rosa di una
 // squadra indica la squadra di Serie A in cui gioca, l'avversaria della
-// giornata e se l'incontro è in casa o in trasferta.
+// giornata, se l'incontro è in casa o in trasferta e la fantamedia stagionale
+// (lib/Fantamedia.php).
 //
 // Fonti (stesse regole di dashboard_prepara.php):
 //   - squadra di Serie A del giocatore: staging dell'asta
@@ -17,6 +18,7 @@
 // Va incluso DOPO connect.php (usa query_all).
 // ============================================================
 require_once __DIR__ . "/DashboardSquadra.php";
+require_once __DIR__ . "/Fantamedia.php";
 
 /** Nome squadra normalizzato per il confronto tra fonti diverse. */
 function av_norm(?string $s): string
@@ -29,7 +31,8 @@ function av_norm(?string $s): string
  * @return array{giornata_serie_a:int, giocatori:array<int,array>}
  *   giocatori: un elemento per ogni giocatore della rosa, con
  *   id_giocatore, serie_a (null se ignota), avversaria (null se la squadra
- *   non gioca nella giornata), casa (true/false/null), data, ora.
+ *   non gioca nella giornata), casa (true/false/null), data, ora, fantamedia
+ *   (null se non ha ancora preso voto) e presenze (partite con voto).
  */
 function av_avversarie_rosa(int $stagione, int $giornata, int $idSquadra): array
 {
@@ -56,10 +59,12 @@ function av_avversarie_rosa(int $stagione, int $giornata, int $idSquadra): array
         $perSquadra[av_norm($p["squadra_ospite"])] = $base + ["avversaria" => $p["squadra_casa"],   "casa" => false];
     }
 
+    $rosa = array_map(fn($g) => (int) $g["id"], query_all("SELECT id FROM NEW_GIOCATORI
+                        WHERE stagione = $stagione AND squadra = $idSquadra"));
+    $medie = fm_fantamedie($stagione, $rosa);
+
     $out = [];
-    foreach (query_all("SELECT id FROM NEW_GIOCATORI
-                        WHERE stagione = $stagione AND squadra = $idSquadra") as $g) {
-        $id  = (int) $g["id"];
+    foreach ($rosa as $id) {
         $sa  = $serieA[$id] ?? null;
         $sa  = ($sa !== null && trim($sa) !== "") ? $sa : null;
         $inc = $sa !== null ? ($perSquadra[av_norm($sa)] ?? null) : null;
@@ -70,6 +75,8 @@ function av_avversarie_rosa(int $stagione, int $giornata, int $idSquadra): array
             "casa"         => $inc["casa"] ?? null,
             "data"         => $inc["data"] ?? null,
             "ora"          => $inc["ora"] ?? null,
+            "fantamedia"   => $medie[$id]["fantamedia"] ?? null,
+            "presenze"     => $medie[$id]["presenze"] ?? 0,
         ];
     }
 

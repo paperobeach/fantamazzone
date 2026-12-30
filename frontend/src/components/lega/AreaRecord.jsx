@@ -1,5 +1,5 @@
 // ============================================================
-// Dashboard lega > Record storici > giocatori.
+// Dashboard lega > Record giocatori.
 // Ogni statistica è mostrata come RECORD ASSOLUTO (il primo posto, con
 // eventuali pari merito) e come TOP N (3, 10, 20, 50), selezionabile in alto.
 // Filtro per reparto; la competizione (Campionato / Champions) arriva dalla
@@ -41,7 +41,7 @@ const REPARTI = [
   { value: 3, label: 'Centrocampisti' }, { value: 4, label: 'Attaccanti' },
 ]
 
-const stagioneLabel = s => `${s}/${String(Number(s) + 1).slice(-2)}`
+export const stagioneLabel = s => `${s}/${String(Number(s) + 1).slice(-2)}`
 const fmtValore = (v, dec, unita) => `${Number(v).toFixed(dec)}${unita ? ` ${unita}` : ''}`
 const linkGiocatore = r => `/giocatori/${r.id}?stagione=${r.stagione}`
 
@@ -53,7 +53,7 @@ function dettaglio(r) {
   return parti.join(' · ')
 }
 
-function Chips({ opzioni, value, onChange, etichetta }) {
+export function Chips({ opzioni, value, onChange, etichetta }) {
   return (
     <div className="flex gap-1 p-1 bg-pitch-950 rounded-xl border border-white/5 overflow-x-auto max-w-full" role="radiogroup" aria-label={etichetta}>
       {opzioni.map(o => (

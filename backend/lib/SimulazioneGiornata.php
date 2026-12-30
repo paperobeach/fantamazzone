@@ -75,6 +75,7 @@ require_once __DIR__ . "/RegoleCalcolo.php";
 require_once __DIR__ . "/FormazioniChampions.php";
 require_once __DIR__ . "/ChampionsSupplementari.php";
 require_once __DIR__ . "/AllStarGame.php";
+require_once __DIR__ . "/FormazioniAutomatiche.php";
 
 const SIM_VOTO_PROVVISORIO = 6.0;
 
@@ -919,6 +920,8 @@ function sim_salva_riga_risultato(
 function sim_esegui($conn, int $stagione, int $giornata, ?int $soloSquadra = null, ?string $utente = null, string $competizione = 'CAMP'): array
 {
     mysqli_set_charset($conn, "utf8mb4");
+    // Squadre senza formazione a giornata iniziata: vale quella della giornata precedente
+    fa_inserisci_mancanti($stagione);
 
     $champ = $competizione === 'CHAMP';
     $tab   = sim_tabelle($competizione);

@@ -116,7 +116,9 @@ function costruisciStato(fonte, rosa) {
  * - BLOCCO_FORMAZIONE_ATTIVO: la formazione è modificabile fino a un minuto
  *   prima della prima partita di Serie A della giornata; poi la pagina è in
  *   sola lettura fino alla chiusura della giornata (la giornata di
- *   riferimento diventa la successiva e torna modificabile);
+ *   riferimento diventa la successiva e torna modificabile). All'inizio della
+ *   giornata chi non l'ha inserita riceve in automatico quella della giornata
+ *   precedente (backend/lib/FormazioniAutomatiche.php);
  * - NASCONDI_FORMAZIONE_CONSENTITO: compare l'opzione "Nascondi formazione",
  *   che la rende invisibile agli altri fino alla prima partita di Serie A.
  *
@@ -170,7 +172,7 @@ function FormazioneClassica() {
     giornata !== null &&
     giornata <= giornataInfo.ultima_chiusa
 
-  // ── Avversaria di Serie A e casa/trasferta di ogni giocatore ────────
+  // ── Avversaria di Serie A, casa/trasferta e fantamedia di ogni giocatore ──
   // Dato solo informativo: un errore o un calendario Serie A non
   // caricato non blocca la pagina (i giocatori restano senza indicazione).
   const { data: avversarie } = useFetch(
@@ -186,7 +188,8 @@ function FormazioneClassica() {
     return base.map(p => {
       const a = perId.get(Number(p.id))
       return a
-        ? { ...p, serie_a: a.serie_a, avversaria: a.avversaria, casa: a.casa, data: a.data, ora: a.ora }
+        ? { ...p, serie_a: a.serie_a, avversaria: a.avversaria, casa: a.casa, data: a.data, ora: a.ora,
+            fantamedia: a.fantamedia ?? null, presenze: a.presenze ?? 0 }
         : p
     })
   }, [rosaBase, avversarie])
@@ -462,7 +465,7 @@ function FormazioneClassica() {
         </div>
       </PageHeader>
 
-      {readOnly && (
+      {nessunaGiornataAperta && (
         <div className="mb-4 flex items-start gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2.5">
           <Lock className="w-4 h-4 text-slate-500 flex-shrink-0 mt-0.5" />
           <p className="text-xs text-slate-400">
@@ -476,7 +479,7 @@ function FormazioneClassica() {
           <p className="text-xs text-slate-400">
             Inserimento chiuso: la formazione era modificabile fino a un minuto prima della prima partita di Serie A
             della giornata{stato?.limite_inserimento ? ` (${new Date(stato.limite_inserimento.replace(' ', 'T')).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })})` : ''}.
-            Tornerà modificabile a giornata chiusa.
+            Tornerà modificabile a giornata chiusa. Se non l'avevi inserita in tempo, vale in automatico quella della giornata precedente.
           </p>
         </div>
       )}
@@ -485,6 +488,7 @@ function FormazioneClassica() {
           <Info className="w-4 h-4 text-slate-500 flex-shrink-0 mt-0.5" />
           <p className="text-xs text-slate-400">
             Puoi inserire o modificare la formazione fino al {new Date(stato.limite_inserimento.replace(' ', 'T')).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}.
+            Se non la inserisci entro il limite, verrà schierata in automatico quella della giornata precedente.
           </p>
         </div>
       )}

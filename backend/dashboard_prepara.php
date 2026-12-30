@@ -73,6 +73,7 @@ require_once __DIR__ . "/lib/DashboardSquadra.php";
 require_once __DIR__ . "/lib/FormazioniBlocco.php";
 require_once __DIR__ . "/lib/StatisticheRosa.php";
 require_once __DIR__ . "/lib/ListaGiocatori.php";
+require_once __DIR__ . "/lib/FormazioniAutomatiche.php";
 
 const FORMAZIONE_AVVERSARIO_VISIBILE = true;
 
@@ -101,6 +102,8 @@ $ultCal = query_one("SELECT MAX(giornata) AS u FROM NEW_CALENDARIO WHERE stagion
 $ultimaCalendario = (int) ($ultCal["u"] ?? 0);
 $conclusa  = $ultimaCalendario === 0 || $ultimaChiusa >= $ultimaCalendario;
 $giornataF = $conclusa ? $ultimaCalendario : $ultimaChiusa + 1;
+// Squadre senza formazione a giornata iniziata: vale quella della giornata precedente
+fa_inserisci_mancanti($stagione);
 
 if (!query_one("SELECT id FROM NEW_SQUADRE WHERE id = $idSquadra AND stagione = $stagione")) {
     api_error("Squadra non trovata", 404);

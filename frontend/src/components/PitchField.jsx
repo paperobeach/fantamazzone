@@ -70,6 +70,32 @@ export function IncontroSerieA({ player, variant = 'riga' }) {
   )
 }
 
+// Fantamedia stagionale del giocatore (campi { fantamedia, presenze } aggiunti in Formazione.jsx):
+// se non sono presenti (Top/Flop 11, dashboard) non mostra nulla; "–" = ancora nessun voto.
+// variant: 'chip' (etichetta sul bordo del gettone in campo) | 'riga' (colonna a destra in elenchi e menu).
+export function Fantamedia({ player, variant = 'riga' }) {
+  if (!player || !('fantamedia' in player)) return null
+  const { fantamedia, presenze } = player
+  const nota = fantamedia === null || fantamedia === undefined
+  const valore = nota ? '–' : Number(fantamedia).toFixed(2)
+  const title = nota ? 'Fantamedia: ancora nessun voto' : `Fantamedia ${valore} (${presenze} ${presenze === 1 ? 'partita' : 'partite'} con voto)`
+
+  if (variant === 'chip') {
+    return (
+      <span title={title} aria-label={title}
+            className="absolute left-1/2 -translate-x-1/2 -bottom-1.5 rounded px-1 py-px text-[9px] leading-none font-mono font-bold bg-pitch-950/90 border border-gold-400/40 text-gold-300">
+        {valore}
+      </span>
+    )
+  }
+  return (
+    <span title={title} aria-label={title} className="flex flex-col items-end flex-shrink-0 leading-none">
+      <span className={`font-mono text-xs font-bold ${nota ? 'text-slate-600' : 'text-gold-300'}`}>{valore}</span>
+      <span className="text-[8px] uppercase tracking-wider text-slate-600 mt-0.5" aria-hidden>FM</span>
+    </span>
+  )
+}
+
 // Gettone giocatore (in campo): cerchio col ruolo + nome (+ avversaria di Serie A, se nota).
 // Al posto del segnaposto con la lettera del ruolo mostra la bandiera del giocatore (se nota).
 export function PlayerChip({ player, selected, highlight, dragProps }) {
@@ -78,15 +104,18 @@ export function PlayerChip({ player, selected, highlight, dragProps }) {
   const conBandiera = !conLogo && !!useBandieraFile(idGiocatore)
   return (
     <div {...dragProps} className="flex flex-col items-center gap-1 select-none cursor-pointer w-16 sm:w-20">
-      <div className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-[11px] font-bold border-2 shadow-lg transition-all
-        ${selected ? 'ring-2 ring-grass-400 ring-offset-2 ring-offset-pitch-950' : ''}
-        ${highlight && !selected ? 'ring-2 ring-gold-400/70 ring-offset-2 ring-offset-pitch-950' : ''}
-        ${conBandiera ? 'bg-pitch-900 border-grass-300 overflow-hidden' : 'bg-grass-500/90 border-grass-300 text-pitch-950'}`}>
-        {conLogo
-          ? <TeamLogo logo={player.logo_squadra} nome={player.squadra_asg} size="xs" className="!h-full !w-full !max-w-none !rounded-full" />
-          : <BandieraTonda id={idGiocatore}>{ROLE_LABEL[String(player.ruolo)] ?? '?'}</BandieraTonda>}
+      <div className="relative">
+        <div className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-[11px] font-bold border-2 shadow-lg transition-all
+          ${selected ? 'ring-2 ring-grass-400 ring-offset-2 ring-offset-pitch-950' : ''}
+          ${highlight && !selected ? 'ring-2 ring-gold-400/70 ring-offset-2 ring-offset-pitch-950' : ''}
+          ${conBandiera ? 'bg-pitch-900 border-grass-300 overflow-hidden' : 'bg-grass-500/90 border-grass-300 text-pitch-950'}`}>
+          {conLogo
+            ? <TeamLogo logo={player.logo_squadra} nome={player.squadra_asg} size="xs" className="!h-full !w-full !max-w-none !rounded-full" />
+            : <BandieraTonda id={idGiocatore}>{ROLE_LABEL[String(player.ruolo)] ?? '?'}</BandieraTonda>}
+        </div>
+        <Fantamedia player={player} variant="chip" />
       </div>
-      <span className="text-[10px] leading-tight text-center text-white font-medium truncate w-full [text-shadow:0_1px_2px_rgba(0,0,0,0.8)]">
+      <span className={`text-[10px] leading-tight text-center text-white font-medium truncate w-full [text-shadow:0_1px_2px_rgba(0,0,0,0.8)] ${'fantamedia' in player ? 'mt-0.5' : ''}`}>
         {player.descrizione ?? player.giocatore}
       </span>
       {conLogo && player.squadra_asg && (

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, Armchair, ArrowRight, ArrowLeft } from 'lucide-react'
-import { PitchField, PlayerChip, IncontroSerieA } from './PitchField'
+import { PitchField, PlayerChip, IncontroSerieA, Fantamedia } from './PitchField'
 import { NomeConBandiera } from './Bandiera'
 import { ROLE_LABEL, MODULI_VALIDI, getSlotsForModulo, conteggioAtteso, ordinaPerRuoloDefault } from '../lib/pitchLayout'
 
@@ -78,6 +78,7 @@ export function RosterRow({
         <NomeConBandiera link={false} id={player.id} nome={player.descrizione} className="text-sm text-slate-300" logoSquadra={player.logo_squadra} nomeSquadra={player.squadra_asg} />
         <IncontroSerieA player={player} />
       </div>
+      <Fantamedia player={player} />
 
       {!readOnly && (onMoveOther || onMoveUp || onMoveDown) && (
         <div className="flex items-center flex-shrink-0">
@@ -134,8 +135,9 @@ export function RosterRow({
  * nella nuova, così le tre liste non possono mai sovrapporsi.
  *
  * props:
- *  - rosa: [{ id, descrizione, ruolo, serie_a?, avversaria?, casa? }]  rosa completa della squadra
- *    (i campi di Serie A, se presenti, mostrano avversaria e casa/trasferta di ogni giocatore)
+ *  - rosa: [{ id, descrizione, ruolo, serie_a?, avversaria?, casa?, fantamedia?, presenze? }]  rosa completa della squadra
+ *    (i campi di Serie A, se presenti, mostrano avversaria e casa/trasferta di ogni giocatore;
+ *    idem fantamedia e presenze)
  *  - modulo, onModuloChange
  *  - titolariIds, panchinaIds, tribunaIds: array di id (stato controllato dal parent)
  *  - onChange(titolariIds, panchinaIds, tribunaIds): chiamato ad ogni modifica
@@ -414,11 +416,13 @@ export function FormationBuilder({
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[380px_260px_260px] gap-6 lg:justify-center">
+      {/* Telefono: tutto in colonna. Tablet e schermi medi: campo a sinistra (resta in vista scorrendo),
+          panchina e tribuna a destra. Schermi larghi: tre colonne affiancate. */}
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,380px)_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,300px)_minmax(0,300px)] gap-6 xl:justify-center">
         {/* Campo */}
-        <div className="w-full lg:w-[380px] mx-auto lg:mx-0">
+        <div className="w-full min-w-0 md:row-span-2 md:self-start md:sticky md:top-20 xl:row-span-1 xl:static">
           <PitchField
-            className="lg:max-h-[500px]"
+            className="md:max-h-[500px]"
             onDragOver={e => e.preventDefault()}
             onDrop={e => {
               e.preventDefault()
@@ -489,6 +493,7 @@ export function FormationBuilder({
                           <NomeConBandiera multiriga link={false} id={p.id} nome={p.descrizione} logoSquadra={p.logo_squadra} nomeSquadra={p.squadra_asg} />
                           <IncontroSerieA player={p} />
                         </span>
+                        <Fantamedia player={p} />
                         {fromTribuna && (
                           <Armchair className="w-3 h-3 text-slate-500 flex-shrink-0" aria-label="In tribuna" />
                         )}
@@ -505,6 +510,12 @@ export function FormationBuilder({
               mobile) mentre si seleziona o si scambia un giocatore con
               un click. overflow-hidden è una rete di sicurezza nel raro
               caso di un nome giocatore molto lungo. */}
+          {rosa.some(p => 'fantamedia' in p) && (
+            <p className="mt-2 text-[10px] text-slate-600">
+              <span className="font-mono font-bold text-gold-300">6.50</span> = fantamedia (FM) stagionale del giocatore ·{' '}
+              <span className="font-bold text-grass-200">C</span> in casa, <span className="font-bold text-gold-200">T</span> in trasferta
+            </p>
+          )}
           <div className="mt-2 h-[34px] overflow-hidden">
             {selectedId ? (
               <p className="text-[11px] leading-tight text-grass-400">

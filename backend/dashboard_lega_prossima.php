@@ -45,6 +45,7 @@ require_once __DIR__ . "/lib/DashboardSquadra.php";
 require_once __DIR__ . "/lib/FormazioniBlocco.php";
 require_once __DIR__ . "/lib/ListaGiocatori.php";
 require_once __DIR__ . "/lib/ProssimaGiornataLega.php";
+require_once __DIR__ . "/lib/FormazioniAutomatiche.php";
 
 $stagione = param_int("stagione");
 $comp     = strtoupper(trim((string) (param_str("competizione", false) ?: "CAMP")));
@@ -67,6 +68,8 @@ $ultCal = query_one("SELECT MAX(giornata) AS u FROM NEW_CALENDARIO WHERE stagion
 $ultimaCalendario = (int) ($ultCal["u"] ?? 0);
 $conclusa  = $storica || $ultimaCalendario === 0 || $ultimaChiusa >= $ultimaCalendario;
 $giornataF = $conclusa ? $ultimaCalendario : $ultimaChiusa + 1;
+// Squadre senza formazione a giornata iniziata: vale quella della giornata precedente
+fa_inserisci_mancanti($stagione);
 
 $squadre = query_all("SELECT id, nome, logo FROM NEW_SQUADRE WHERE stagione = $stagione ORDER BY nome");
 if (!$squadre) api_error("Nessuna squadra per la stagione", 404);

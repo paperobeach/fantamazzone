@@ -14,6 +14,9 @@
 //        riferimento diventa la successiva, la cui prima partita è
 //        ancora nel futuro (e la giornata chiusa resta comunque non
 //        modificabile, vedi formazioni.php).
+//        All'inizio della prima partita, alle squadre che non hanno
+//        inserito la formazione viene assegnata quella della giornata
+//        precedente (vedi lib/FormazioniAutomatiche.php).
 //
 //   NASCONDI_FORMAZIONE_CONSENTITO  se attivo, l'allenatore può scegliere
 //        di nascondere la propria formazione: gli altri utenti non la

@@ -35,6 +35,7 @@ require_once __DIR__ . "/lib/ChampionsCalendario.php";
 require_once __DIR__ . "/lib/FormazioniChampions.php";
 require_once __DIR__ . "/lib/DashboardSquadra.php";
 require_once __DIR__ . "/lib/FormazioniBlocco.php";
+require_once __DIR__ . "/lib/FormazioniAutomatiche.php";
 
 $stagione  = param_int("stagione");
 $idSquadra = param_int("id_squadra");
@@ -126,6 +127,9 @@ $classifica = $gen ? [
 ] : null;
 
 // ── Formazione: giornata di riferimento ──────────────────────
+
+// Squadre senza formazione a giornata iniziata: vale quella della giornata precedente
+fa_inserisci_mancanti($stagione);
 
 $conclusa  = $ultimaCalendario === 0 || $ultimaChiusa >= $ultimaCalendario;
 $giornataF = $conclusa ? $ultimaCalendario : $ultimaChiusa + 1;

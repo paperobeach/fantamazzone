@@ -10,10 +10,11 @@
 // GET  ?stagione=2024&giornata=5&id_squadra=3&modo=rigoristi     → [{id_giocatore, ordine}] ordine dei
 //        rigoristi salvato per la giornata (vuoto = nessuna lista: si parte dal portiere, per maglia)
 // GET  ?stagione=2024&giornata=5&id_squadra=3&modo=avversarie    → { giornata_serie_a, giocatori:
-//        [{id_giocatore, serie_a, avversaria, casa, data, ora}] } per ogni giocatore della rosa:
+//        [{id_giocatore, serie_a, avversaria, casa, data, ora, fantamedia, presenze}] } per ogni giocatore della rosa:
 //        squadra di Serie A, avversaria della giornata e incontro in casa (true) o in
 //        trasferta (false); avversaria/casa = null se la squadra non gioca nella giornata
-//        o se calendario/squadra del giocatore non sono disponibili (vedi lib/AvversarieSerieA.php)
+//        o se calendario/squadra del giocatore non sono disponibili (vedi lib/AvversarieSerieA.php);
+//        fantamedia stagionale (null se ancora senza voti) e presenze (vedi lib/Fantamedia.php)
 // GET  ?stagione=2024&giornata=5&id_squadra=3&modo=stato         → { blocco_attivo, bloccata, inizio_giornata,
 //        limite_inserimento, nascondi_consentito, nascosta }: stato del blocco inserimento
 //        (parametro BLOCCO_FORMAZIONE_ATTIVO) e dell'opzione "nascondi formazione"
@@ -27,6 +28,8 @@
 //        rigoristi?: [idGiocatore, ...], nascondi?: bool }
 //      Con il parametro BLOCCO_FORMAZIONE_ATTIVO il salvataggio è rifiutato (403) da un minuto
 //      prima della prima partita di Serie A della giornata fino alla chiusura della giornata.
+//      Chi non ha inserito la formazione entro il limite riceve in automatico quella della
+//      giornata precedente (vedi lib/FormazioniAutomatiche.php).
 //      "nascondi" (facoltativo, solo con NASCONDI_FORMAZIONE_CONSENTITO attivo) = true nasconde la
 //      formazione agli altri fino all'inizio della prima partita di Serie A della giornata;
 //      false la rende di nuovo visibile; se omesso la scelta già salvata resta invariata.
@@ -66,6 +69,7 @@ require_once __DIR__ . "/lib/AvversarieSerieA.php";
 require_once __DIR__ . "/lib/FormazioniBlocco.php";
 require_once __DIR__ . "/lib/RosaStorico.php";
 require_once __DIR__ . "/lib/ListaGiocatori.php";
+require_once __DIR__ . "/lib/FormazioniAutomatiche.php";
 
 $stagione = param_int("stagione");
 
@@ -212,6 +216,9 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     $id_squadra = param_int("id_squadra");
     $id_richiedente = param_int("id_richiedente", false);
     $modo_get   = param_str("modo", false) ?? "";
+
+    // Squadre senza formazione a giornata iniziata: vale quella della giornata precedente
+    fa_inserisci_mancanti($stagione);
 
     // Formazione nascosta dall'allenatore: agli altri non si restituisce nulla
     // (modi "contesto", "stato" e "avversarie" non espongono la formazione).

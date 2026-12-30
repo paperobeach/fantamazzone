@@ -55,6 +55,7 @@ require_once __DIR__ . "/connect.php";
 require_once __DIR__ . "/lib/StatoGiornata.php";
 require_once __DIR__ . "/lib/SimulazioneGiornata.php";
 require_once __DIR__ . "/lib/FormazioniChampions.php";
+require_once __DIR__ . "/lib/FormazioniAutomatiche.php";
 
 mysqli_set_charset($conn, "utf8mb4");
 
@@ -76,6 +77,8 @@ $comp = $compRaw !== "" ? $compRaw : null;
 $stato = sg_stato_corrente($stagione);
 if (!$stato["in_corso"]) api_error($stato["motivo"] ?? "Nessuna giornata in corso", 409);
 $giornata = $stato["giornata"];
+// Squadre senza formazione a giornata iniziata: vale quella della giornata precedente
+fa_inserisci_mancanti($stagione);
 
 // Difesa: per sicurezza (la giornata in corso non è mai chiusa per costruzione)
 if (sg_giornata_chiusa($stagione, $giornata)) {

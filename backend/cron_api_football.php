@@ -10,6 +10,9 @@
 //   - altrimenti si interroga l'API: durante la partita si salvano statistiche
 //     PARZIALI dei giocatori in NEW_API_STATISTICHE, a partita conclusa quelle
 //     definitive; la simulazione della giornata in corso viene poi ricalcolata.
+// A giornata iniziata inserisce anche la formazione della giornata precedente per le
+// squadre che non l'hanno inserita in tempo (lib/FormazioniAutomatiche.php; solo con
+// il parametro BLOCCO_FORMAZIONE_ATTIVO). Esito in "formazioni_automatiche".
 //
 // GET/POST: ?token=<cron_token di config_api_football.php>
 //           [&stagione=2026]   (default: ultima stagione del calendario)
@@ -23,6 +26,7 @@
 require_once __DIR__ . "/connect.php";
 require_once __DIR__ . "/lib/ApiFootballClient.php";
 require_once __DIR__ . "/lib/ApiFootballSync.php";
+require_once __DIR__ . "/lib/FormazioniAutomatiche.php";
 
 $input = $_SERVER["REQUEST_METHOD"] === "POST"
     ? (json_decode(file_get_contents("php://input"), true) ?? $_POST)
@@ -43,8 +47,10 @@ if ($stagione < 2000) {
     api_error("Nessuna stagione con calendario Serie A", 404);
 }
 
+$formazioniAuto = empty($input["dry"]) ? fa_inserisci_mancanti($stagione) : [];
+
 $rep = af_sync_esegui($stagione, ["dry" => !empty($input["dry"])]);
 if (!$rep["ok"]) {
     api_error($rep["messaggio"] !== "" ? $rep["messaggio"] : "Sincronizzazione non riuscita", 500);
 }
-api_success($rep);
+api_success($rep + ["formazioni_automatiche" => $formazioniAuto]);

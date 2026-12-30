@@ -28,6 +28,7 @@ require_once __DIR__ . "/lib/StatoGiornata.php";
 require_once __DIR__ . "/lib/FormazioniChampions.php";
 require_once __DIR__ . "/lib/PanchinaDettaglio.php";
 require_once __DIR__ . "/lib/AllStarGame.php";
+require_once __DIR__ . "/lib/FormazioniAutomatiche.php";
 
 $stagione   = param_int("stagione");
 $id_squadra = param_int("id_squadra");
@@ -40,6 +41,8 @@ $champ = $comp === "CHAMP";
 $stato = sg_stato_corrente($stagione);
 if (!$stato["in_corso"]) api_success(null);
 $giornata = $stato["giornata"];
+// Squadre senza formazione a giornata iniziata: vale quella della giornata precedente
+fa_inserisci_mancanti($stagione);
 
 // All Star Game: dettaglio della partita Est - Ovest (id_squadra = Est)
 if ($comp === "ASG") {

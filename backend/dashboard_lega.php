@@ -26,6 +26,7 @@ require_once __DIR__ . "/lib/ChampionsCalendario.php";
 require_once __DIR__ . "/lib/FormazioniChampions.php";
 require_once __DIR__ . "/lib/DashboardSquadra.php";
 require_once __DIR__ . "/lib/SimulazioneGiornata.php";
+require_once __DIR__ . "/lib/FormazioniAutomatiche.php";
 
 const DL_DURATA_PARTITA_MIN = 120;
 
@@ -41,6 +42,8 @@ $base = [
 if (!$stato["in_corso"]) api_success($base);
 
 $giornata = $stato["giornata"];
+// Squadre senza formazione a giornata iniziata: vale quella della giornata precedente
+fa_inserisci_mancanti($stagione);
 [$giornataSerieA, $inizio] = ds_inizio_giornata($stagione, $giornata);
 $base["giornata_serie_a"] = $giornataSerieA;
 $base["inizio_giornata"]  = $inizio;

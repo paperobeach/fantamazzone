@@ -63,6 +63,7 @@ require_once __DIR__ . "/lib/FormazioniChampions.php";
 require_once __DIR__ . "/lib/DashboardSquadra.php";
 require_once __DIR__ . "/lib/SimulazioneGiornata.php";
 require_once __DIR__ . "/lib/PanchinaDettaglio.php";
+require_once __DIR__ . "/lib/FormazioniAutomatiche.php";
 
 // Durata convenzionale di una partita di Serie A (90' + recupero + intervallo)
 const DURATA_PARTITA_MIN = 120;
@@ -75,6 +76,8 @@ if (!$stato["in_corso"]) {
     api_success(["attiva" => false, "motivo" => $stato["motivo"]]);
 }
 $giornata = $stato["giornata"];
+// Squadre senza formazione a giornata iniziata: vale quella della giornata precedente
+fa_inserisci_mancanti($stagione);
 [$giornataSerieA] = ds_inizio_giornata($stagione, $giornata);
 
 // ── Finestra della giornata ──────────────────────────────────

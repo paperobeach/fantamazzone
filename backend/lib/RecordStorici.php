@@ -2,7 +2,7 @@
 // ============================================================
 // backend/lib/RecordStorici.php
 //
-// RECORD STORICI DEI GIOCATORI della lega (Dashboard lega > Record storici).
+// RECORD STORICI DEI GIOCATORI della lega (Dashboard lega > Record giocatori).
 //
 // Le classifiche sono "all time": coprono tutte le stagioni presenti nel DB.
 // Poiche' l'id di un giocatore NON e' stabile tra stagioni, la persona e'

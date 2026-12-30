@@ -106,7 +106,7 @@ return [
 
         // ── Contesto fisso e note di giornata ─────────────────────
         // Tetto di caratteri dei blocchi di "contesto fisso" attivi (gestiti da
-        // Profili ed episodi → Contesto fisso). Ogni carattere finisce nel prompt
+        // Impostazioni articoli → Contesto fisso). Ogni carattere finisce nel prompt
         // di ogni articolo: più è lungo, più costa.
         "max_caratteri_contesto_fisso" => 12000,
         // Tetto di caratteri dei blocchi di "struttura" attivi (indicazioni su come devono

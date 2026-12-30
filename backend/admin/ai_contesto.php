@@ -8,8 +8,6 @@
 // struttura degli articoli (NEW_CONTESTO_FISSO).
 //
 // Solo POST. Body: { stagione, utenza, password, tipo, azione, ... }
-// tipo = "parti": azione "elenco" | "salva" {parte, testo} (ulteriori istruzioni
-// per le 4 parti dell'articolo, tabella NEW_AI_ISTRUZIONI_PARTI).
 // ACCESSO: utenza con NEW_UTENZE.abilita_ai = 'Y', password verificata
 // lato server (vedi lib/AiAdmin.php).
 //
@@ -42,6 +40,15 @@
 //        articoli (es. una rubrica da presentare sempre); se non ce ne sono attivi
 //        gli articoli seguono la struttura di base.
 //   azione "elimina"  Body: id
+//
+// tipo = "parti"   (sezioni del racconto di ogni partita, NEW_AI_ISTRUZIONI_PARTI)
+//   ogni azione risponde { parti[{parte, titolo, istruzioni, testo, ordine, attivo}],
+//                          max_istruzioni, max_caratteri }
+//   azione "elenco"
+//   azione "salva"    Body: parte (codice; vuoto = nuova sezione), titolo, istruzioni,
+//        testo (ulteriori istruzioni, facoltative), ordine, attivo ('Y'/'N')
+//   azione "elimina"  Body: parte
+//   Deve restare almeno una sezione attiva.
 // ============================================================
 
 require_once __DIR__ . "/../connect.php";
@@ -78,31 +85,48 @@ function ai_ctx_utenze_note(): array
 }
 
 // ============================================================
-// ULTERIORI ISTRUZIONI PER LE 4 PARTI DELL'ARTICOLO
+// SEZIONI DEL RACCONTO DI OGNI PARTITA
 // ============================================================
 if ($tipo === "parti") {
-    if (!art_tabella_presente($conn, "NEW_AI_ISTRUZIONI_PARTI")) {
-        api_error("Tabella mancante: eseguire Script DB/migrazione_ai_istruzioni_parti.sql", 500);
+    if (!arp_tabella_pronta($conn)) {
+        api_error("Sezioni dell'articolo non presenti sul DB: eseguire Script DB/migrazione_ai_sezioni_articolo.sql", 500);
     }
-    if ($azione === "salva") {
-        $parte = (string) ($input["parte"] ?? "");
-        if (!isset(arp_parti()[$parte])) api_error("Parte dell'articolo non valida", 400);
-        $testo = trim((string) ($input["testo"] ?? ""));
-        if (mb_strlen($testo) > ARP_MAX_CARATTERI) api_error("Testo troppo lungo (massimo " . ARP_MAX_CARATTERI . " caratteri)", 400);
-        $st = mysqli_prepare($conn, "INSERT INTO NEW_AI_ISTRUZIONI_PARTI (parte, testo) VALUES (?, ?)
-                                     ON DUPLICATE KEY UPDATE testo = VALUES(testo)");
-        mysqli_stmt_bind_param($st, "ss", $parte, $testo);
+    $sezioni = array_column(arp_sezioni($conn, false), null, "parte");
+    $parte   = trim((string) ($input["parte"] ?? ""));
+
+    if ($azione !== "elenco") {
+        if (($parte !== "" || $azione === "elimina") && !isset($sezioni[$parte])) {
+            api_error("Sezione dell'articolo non trovata", 404);
+        }
+        $attivo = $azione === "elimina" ? "N" : strtoupper(trim((string) ($input["attivo"] ?? "Y")));
+        if (!in_array($attivo, ["Y", "N"], true)) api_error("Il campo 'attivo' deve essere 'Y' o 'N'", 400);
+        $altreAttive = array_filter($sezioni, fn($s) => $s["attivo"] === "Y" && $s["parte"] !== $parte);
+        if ($attivo === "N" && !$altreAttive) {
+            api_error("Deve restare almeno una sezione attiva: senza, gli articoli non si possono generare", 400);
+        }
+    }
+
+    if ($azione === "elimina") {
+        $st = mysqli_prepare($conn, "DELETE FROM NEW_AI_ISTRUZIONI_PARTI WHERE parte = ?");
+        mysqli_stmt_bind_param($st, "s", $parte);
+        if (!mysqli_stmt_execute($st)) api_error("Eliminazione non riuscita: " . mysqli_stmt_error($st), 500);
+        mysqli_stmt_close($st);
+    } elseif ($azione === "salva") {
+        $titolo     = preg_replace('/\s+/u', " ", aiadmin_testo($input, "titolo", 100, true));
+        $istruzioni = aiadmin_testo($input, "istruzioni", ARP_MAX_ISTRUZIONI, true);
+        $testo      = aiadmin_testo($input, "testo", ARP_MAX_CARATTERI);
+        $ordine     = max(0, min(9999, (int) ($input["ordine"] ?? 0)));
+        if ($parte === "") $parte = "sez_" . bin2hex(random_bytes(6));
+        $st = mysqli_prepare($conn, "INSERT INTO NEW_AI_ISTRUZIONI_PARTI (parte, titolo, istruzioni, testo, ordine, attivo)
+                                     VALUES (?, ?, ?, ?, ?, ?)
+                                     ON DUPLICATE KEY UPDATE titolo = VALUES(titolo), istruzioni = VALUES(istruzioni),
+                                         testo = VALUES(testo), ordine = VALUES(ordine), attivo = VALUES(attivo)");
+        mysqli_stmt_bind_param($st, "ssssis", $parte, $titolo, $istruzioni, $testo, $ordine, $attivo);
         if (!mysqli_stmt_execute($st)) api_error("Salvataggio non riuscito: " . mysqli_stmt_error($st), 500);
         mysqli_stmt_close($st);
-    } elseif ($azione !== "elenco") {
-        api_error("Azione non valida: usare elenco o salva", 400);
     }
-    $salvate = arp_istruzioni($conn);
-    $parti = [];
-    foreach (arp_parti() as $codice => $p) {
-        $parti[] = ["parte" => $codice, "titolo" => $p["titolo"], "base" => $p["base"], "testo" => $salvate[$codice] ?? ""];
-    }
-    api_success(["parti" => $parti, "max_caratteri" => ARP_MAX_CARATTERI]);
+    api_success(["parti" => arp_sezioni($conn, false),
+                 "max_istruzioni" => ARP_MAX_ISTRUZIONI, "max_caratteri" => ARP_MAX_CARATTERI]);
 }
 
 // ============================================================

@@ -115,7 +115,7 @@ const AI_SECTIONS = [
     defaultOpen: false,
     items: [
       { to: '/ai/articoli', icon: FileText, label: 'Gestione articoli' },
-      { to: '/ai/contesto', icon: BookOpen, label: 'Profili ed episodi' },
+      { to: '/ai/contesto', icon: BookOpen, label: 'Impostazioni articoli' },
       { to: '/ai/immagini', icon: Images, label: 'Immagini' },
       { to: '/ai/test', icon: PlugZap, label: 'Test connessione AI' },
     ],

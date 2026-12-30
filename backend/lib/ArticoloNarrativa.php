@@ -49,7 +49,7 @@ require_once __DIR__ . "/CalcolatoreVoti.php";   // regole correttive sui gol (a
 require_once __DIR__ . "/RosaStorico.php";
 require_once __DIR__ . "/PanchinaDettaglio.php";
 require_once __DIR__ . "/FormazioniChampions.php";
-require_once __DIR__ . "/ArticoloParti.php";   // struttura in 4 parti e relativi dati
+require_once __DIR__ . "/ArticoloParti.php";   // sezioni del racconto e relativi dati
 
 const ARN_RUOLI  = [1 => "P", 2 => "D", 3 => "C", 4 => "A"];
 const ARN_GIORNI = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"];
@@ -1466,7 +1466,7 @@ function arn_scheda($conn, array $inc, string $etichetta, array $ctx, int $dett)
     }
     if ($righeFatti) $t .= "  Fortuna e sfortuna:\n" . implode("\n", $righeFatti) . "\n";
 
-    // ---- dati per la struttura in 4 parti ----
+    // ---- dati per le sezioni del racconto ----
     $blocchi = [];
     try {
         [$posDopo, $ptDopo] = arn_classifica_a($ctx["ris"], $giornata);

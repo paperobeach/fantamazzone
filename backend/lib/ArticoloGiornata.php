@@ -708,7 +708,8 @@ function art_pagine_attese(array $dati, array $marcatoriSquadra, bool $conChampi
  *   struttura (indicazioni di struttura, testo, può essere vuoto),
  *   con_immagini (bool), parole_pagina, parole_commento, max_inline,
  *   con_schede (bool: schede partita), con_memoria (bool: andamento + puntate precedenti),
- *   con_giocatori_img (bool: il catalogo contiene ritratti di giocatori)
+ *   con_giocatori_img (bool: il catalogo contiene ritratti di giocatori),
+ *   sezioni (sezioni attive del racconto, da arp_sezioni())
  */
 function art_system_prompt(int $paroleTarget, array $o): string
 {
@@ -733,7 +734,9 @@ function art_system_prompt(int $paroleTarget, array $o): string
         $t .= $o["struttura"] . "\n\n";
     }
 
-    $t .= arp_prompt($o["istruzioni_parti"] ?? []);
+    $sezioni = $o["sezioni"] ?? [];
+    $inParti = arp_in_parti(count($sezioni));
+    $t .= arp_prompt($sezioni);
     $t .= "REGOLE\n";
     $regole = [];
     $regole[] = "Per risultati, punteggi, gol, classifica, giocatori e squadre usa ESCLUSIVAMENTE i dati forniti. Non inventare né modificare numeri, nomi o esiti. Se un dato manca, non parlarne. Unica eccezione: meteo e condizioni del campo, che vanno inventati.";
@@ -743,7 +746,7 @@ function art_system_prompt(int $paroleTarget, array $o): string
     $regole[] = "Le citazioni inventate sono ammesse solo se palesemente comiche e attribuite ai fantallenatori della lega.";
     if (!empty($o["con_schede"])) {
         $regole[] = "Nel messaggio ci sono le SCHEDE PARTITA, costruite dal DB: blocchi di APERTURA (formazioni, stato delle squadre, ultima sfida e storico), scontri diretti, aggiornamento in ordine di calendario di Serie A (parziali, sorpassi) e fatti di fortuna e sfortuna. I parziali sono somme di fantavoti SENZA i modificatori di squadra: non presentarli come punteggio finale e non contraddire mai il finale." . ($edizione ? " La scheda «PARTITA n» alimenta la pagina «@@ PARTITA n»; il RIEPILOGO DEI FATTI alimenta la pagina COMMENTO." : "");
-        $regole[] = "STRUTTURA IN 4 PARTI e dati: le schede forniscono per ogni partita ciò che serve ai quattro momenti (apertura con formazioni e stato, aggiornamento in ordine di calendario, momento cruciale, mercato, panchina, classifica, prossima partita). Fantavoti, parziali e scarti presenti nelle schede servono a te per capire l'andamento: non riportarli di continuo. Se una squadra gioca sia in campionato sia in Champions, non ripetere due volte lo stesso quadro o la stessa prossima partita. Per gli assenti di rilievo non attribuire mai la causa.";
+        $regole[] = "STRUTTURA " . mb_strtoupper($inParti) . " e dati: le schede forniscono per ogni partita ciò che serve " . (count($sezioni) === 1 ? "al racconto" : "ai " . arp_numero(count($sezioni)) . " momenti") . " (apertura con formazioni e stato, aggiornamento in ordine di calendario, momento cruciale, mercato, panchina, classifica, prossima partita). Fantavoti, parziali e scarti presenti nelle schede servono a te per capire l'andamento: non riportarli di continuo. Se una squadra gioca sia in campionato sia in Champions, non ripetere due volte lo stesso quadro o la stessa prossima partita. Per gli assenti di rilievo non attribuire mai la causa.";
         $regole[] = "Fortuna e sfortuna: una riserva che entra al posto di un titolare e produce bonus è un colpo di fortuna spudorato (e uno sfortunato per chi aveva il titolare, se è un big); una riserva che entra e fa danni, un big che delude, un big titolare che non scende in campo o esce presto, un costoso lasciato fuori che invece segna sono materiale per un'ironia più amara. Non attribuire MAI la causa (infortunio, scelta tecnica, squalifica) se non è nei dati o nelle note della redazione: puoi solo dire che non ha giocato. Non inventare minuti, ruoli, crediti, squadre o bonus che non compaiono nelle schede.";
     }
     if (!empty($o["con_memoria"])) {
@@ -752,10 +755,10 @@ function art_system_prompt(int $paroleTarget, array $o): string
     }
     if ($edizione) {
         $regole[] = "Lunghezza: circa " . (int) $o["parole_pagina"] . " parole per ogni pagina di partita e circa " . (int) $o["parole_commento"] . " parole per il commento generale, pagelle escluse.";
-        $regole[] = "Struttura: una pagina per ogni partita elencata in PAGINE DELL'EDIZIONE, nello stesso ordine e con lo stesso numero; ogni pagina segue la STRUTTURA DEL RACCONTO in 4 parti, senza intertitoli. Il punteggio è già mostrato in grafica: non ripeterlo come elenco. Poi una pagina COMMENTO con il commento generale della giornata (classifica, miglior e peggior punteggio, tendenze) e, in fondo, una sezione «PAGELLE» con un voto in decimi e un commento di una riga per ogni fantallenatore che ha giocato.";
+        $regole[] = "Struttura: una pagina per ogni partita elencata in PAGINE DELL'EDIZIONE, nello stesso ordine e con lo stesso numero; ogni pagina segue la STRUTTURA DEL RACCONTO $inParti, senza intertitoli. Il punteggio è già mostrato in grafica: non ripeterlo come elenco. Poi una pagina COMMENTO con il commento generale della giornata (classifica, miglior e peggior punteggio, tendenze) e, in fondo, una sezione «PAGELLE» con un voto in decimi e un commento di una riga per ogni fantallenatore che ha giocato.";
     } else {
         $regole[] = "Lunghezza: circa " . (int) $o["parole_pagina"] . " parole per ogni partita (in totale circa $paroleTarget), pagelle escluse.";
-        $regole[] = "Struttura: titolo, sommario di una o due righe, poi UN UNICO articolo che racconta tutte le partite una dopo l'altra, ciascuna con la STRUTTURA DEL RACCONTO in 4 parti, legate da frasi di raccordo e SENZA intertitoli; in fondo una sezione «PAGELLE» con un voto in decimi e un commento di una riga per ogni fantallenatore che ha giocato.";
+        $regole[] = "Struttura: titolo, sommario di una o due righe, poi UN UNICO articolo che racconta tutte le partite una dopo l'altra, ciascuna con la STRUTTURA DEL RACCONTO $inParti, legate da frasi di raccordo e SENZA intertitoli; in fondo una sezione «PAGELLE» con un voto in decimi e un commento di una riga per ogni fantallenatore che ha giocato.";
     }
     if ($conStruttura) {
         $regole[] = "Le INDICAZIONI DI STRUTTURA sono obbligatorie e, per ordine e presenza delle sezioni, prevalgono sulla struttura di base qui sopra; non prevalgono però sul FORMATO DI OUTPUT né sulle regole sui dati. Ogni rubrica richiesta va scritta tutte le volte, in forma concisa e in aggiunta alla lunghezza indicata; se i dati non bastano a riempirla, falla con ciò che c'è, senza inventare nulla.";
@@ -880,7 +883,7 @@ function art_costruisci($conn, int $stagione, int $giornata, array $opz = []): a
     $conSchede  = $narr !== null && trim($narr["schede"]) !== "";
     $conMemoria = $narr !== null && (trim($narr["memoria"]) !== "" || trim($narr["forma"]) !== "");
 
-    // Contesto fisso e stile (modificabili da "Profili ed episodi" → "Contesto fisso")
+    // Contesto fisso e stile (modificabili da "Impostazioni articoli" → "Contesto fisso")
     $fisso = art_contesto_fisso($conn);
     $contestoFisso = art_testo_blocchi($fisso["contesto"], (int) art_cfg("max_caratteri_contesto_fisso", 12000));
     $stile = $fisso["stile"] ? art_testo_blocchi($fisso["stile"], 4000) : art_stile_default();
@@ -889,7 +892,8 @@ function art_costruisci($conn, int $stagione, int $giornata, array $opz = []): a
     // Margine di token per le rubriche richieste: senza, il testo rischia di essere troncato
     $tokStruttura = $struttura !== "" ? max(0, (int) art_cfg("token_struttura", 300)) : 0;
 
-    $istruzioniParti = arp_istruzioni($conn);
+    // Sezioni del racconto di ogni partita (tutte da NEW_AI_ISTRUZIONI_PARTI)
+    $sezioni = arp_sezioni($conn);
 
     // Catalogo immagini
     $catalogo = art_catalogo_immagini($conn, $partecipanti, (int) art_cfg("max_immagini_catalogo", 60), $stagione, $giornata);
@@ -933,7 +937,7 @@ function art_costruisci($conn, int $stagione, int $giornata, array $opz = []): a
         "parole_commento" => $paroleCommento, "max_inline" => $maxInline,
         "con_schede" => $conSchede, "con_memoria" => $conMemoria,
         "con_giocatori_img" => ($catalogo["giocatori"] ?? 0) > 0,
-        "istruzioni_parti" => $istruzioniParti,
+        "sezioni" => $sezioni,
     ]);
 
     $testo  = ($formato === "edizione"
@@ -979,6 +983,7 @@ function art_costruisci($conn, int $stagione, int $giornata, array $opz = []): a
         "messages"          => [["role" => "user", "content" => $testo]],
         "max_token"         => $maxToken,
         "struttura"         => $struttura !== "",
+        "n_sezioni"         => count($sezioni),
         "token_struttura"   => $tokStruttura,
         "n_partecipanti"    => count($partecipanti),
         "token_tipico"      => $tokTipico,
@@ -1002,7 +1007,7 @@ function art_costruisci($conn, int $stagione, int $giornata, array $opz = []): a
             "contesto_fisso_caratteri"  => mb_strlen($contestoFisso),
             "stile_personalizzato"      => count($fisso["stile"]) > 0,
             "struttura_blocchi"         => count($fisso["struttura"]),
-            "istruzioni_parti"          => array_keys($istruzioniParti),
+            "sezioni"                   => array_column($sezioni, "titolo"),
             "struttura_caratteri"       => mb_strlen($struttura),
             "contesto_giornata_caratteri" => mb_strlen($contestoGiornata),
             "immagini_catalogo"         => count($catalogo["ids"]),
@@ -1030,7 +1035,7 @@ function art_costruisci($conn, int $stagione, int $giornata, array $opz = []): a
     ];
 }
 
-/** Token di output riservati al racconto di una partita in 4 parti. */
+/** Token di output riservati al racconto di una partita (tutte le sezioni). */
 function art_token_partita(): int
 {
     return max(500, (int) art_cfg("token_per_partita", 800));
@@ -1121,13 +1126,13 @@ function art_piano_chiamate(array $prompt): array
  * indicazioni di struttura attive) precisa dove vanno scritte le rubriche
  * fisse: solo nella pagina COMMENTO, così non si ripetono a ogni fase.
  */
-function art_istruzione_fase(array $fase, bool $conImmagini, string $giaScritto, bool $conStruttura = false): string
+function art_istruzione_fase(array $fase, bool $conImmagini, string $giaScritto, bool $conStruttura = false, int $nSezioni = 4): string
 {
     if (!empty($fase["articolo"])) {
         if (!empty($fase["commento"])) {
             $quali = "SOLO la chiusura dell'articolo: le eventuali rubriche richieste dalle INDICAZIONI DI STRUTTURA e la sezione PAGELLE";
         } else {
-            $quali = "SOLO il racconto (in 4 parti, senza intertitoli) delle partite " . implode(", ", $fase["chiavi"])
+            $quali = "SOLO il racconto (" . arp_in_parti($nSezioni) . ", senza intertitoli) delle partite " . implode(", ", $fase["chiavi"])
                 . ($fase["intestazione"] ? ", preceduto da TITOLO, SOMMARIO" . ($conImmagini ? ", IMMAGINE" : "") . " e riga ---"
                                          : ", proseguendo l'articolo senza titolo, sommario né riga ---");
         }
@@ -1180,7 +1185,7 @@ function art_genera_a_fasi(string $modello, array $prompt, array $fasi, ?int $ti
 
     foreach ($fasi as $i => $fase) {
         $msg = $base;
-        if (empty($fase["unica"])) $msg .= art_istruzione_fase($fase, $conImmagini, $testo, !empty($prompt["struttura"]));
+        if (empty($fase["unica"])) $msg .= art_istruzione_fase($fase, $conImmagini, $testo, !empty($prompt["struttura"]), (int) ($prompt["n_sezioni"] ?? 4));
         $messaggi = [["role" => "user", "content" => $msg]];
 
         $gen = null;

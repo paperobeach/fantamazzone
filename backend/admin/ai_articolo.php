@@ -47,7 +47,8 @@
 //      [articolo{...} e gli altri campi di "genera" quando completato], [avviso] }
 //
 // Richiede le tabelle di Script DB/NEW_AI_ARTICOLI.sql e di
-// Script DB/NEW_AI_GAZZETTA_EDIZIONE.sql e la
+// Script DB/NEW_AI_GAZZETTA_EDIZIONE.sql, le sezioni del racconto di
+// Script DB/migrazione_ai_sezioni_articolo.sql e la
 // configurazione di backend/config_ai.php (sezione "articolo" opzionale).
 // ============================================================
 
@@ -118,6 +119,14 @@ if ($azione === "stato") {
     if (!$job) api_error("Richiesta differita non trovata", 404);
     @set_time_limit(60);
     api_success(art_job_avanza($conn, $job));
+}
+
+// Sezioni del racconto: tutte su tabella, nessun testo di riserva nel codice
+if (!arp_tabella_pronta($conn)) {
+    api_error("Sezioni dell'articolo non presenti sul DB: eseguire Script DB/migrazione_ai_sezioni_articolo.sql", 500);
+}
+if (!arp_sezioni($conn)) {
+    api_error("Nessuna sezione dell'articolo attiva: attivane almeno una da «Impostazioni articoli», scheda «Sezioni dell'articolo»", 409);
 }
 
 @set_time_limit(300);

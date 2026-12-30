@@ -2,85 +2,72 @@
 // ============================================================
 // backend/lib/ArticoloParti.php
 //
-// Struttura in 4 parti del racconto di ogni partita (presentazione,
+// Sezioni del racconto di ogni partita (in origine: presentazione,
 // svolgimento, conclusioni, prossima partita):
-//   - indicazioni di base di ogni parte;
-//   - ulteriori istruzioni della redazione (NEW_AI_ISTRUZIONI_PARTI,
-//     gestite da "Profili ed episodi" → "Parti dell'articolo");
+//   - elenco, titoli, istruzioni e ordine stanno TUTTI nella tabella
+//     NEW_AI_ISTRUZIONI_PARTI, gestita da "Impostazioni articoli" →
+//     "Sezioni dell'articolo": qui non c'è alcun testo di riserva;
 //   - dati aggiuntivi delle schede partita calcolati dal DB.
 //
 // Sola lettura e deterministico (il prompt ha un hash). Incluso da
 // ArticoloNarrativa.php: usa query_all, art_tabella_presente, arn_*.
 // ============================================================
 
-const ARP_MAX_CARATTERI = 1500;
+const ARP_MAX_ISTRUZIONI = 3000;   // istruzioni della sezione
+const ARP_MAX_CARATTERI  = 1500;   // ulteriori istruzioni
 
-/** Le 4 parti, nell'ordine di scrittura: codice → titolo (solo per la gestione) e indicazioni di base. */
-function arp_parti(): array
+/** La tabella delle sezioni esiste ed è nella versione parametrica? */
+function arp_tabella_pronta($conn): bool
 {
-    return [
-        "presentazione" => [
-            "titolo" => "Presentazione della partita",
-            "base" =>
-                "- Inventa il meteo e le condizioni del campo, coerenti con il periodo indicato in «DATE DI SERIE A»; l'ironia è ammessa ma non obbligatoria.\n"
-              . "- Le due formazioni: modulo adottato, se è abituale o no per la squadra, giocatori di rilievo assenti.\n"
-              . "- Stato delle due squadre: classifica, ultimo risultato in campionato, forma, ultima partita tra le due e storico degli incontri.\n"
-              . "- Il totale dei crediti degli 11 titolari che scendono in campo.\n"
-              . "- Aneddoti tra le due squadre solo se presenti nei dati (facoltativi).",
-        ],
-        "svolgimento" => [
-            "titolo" => "Svolgimento della partita",
-            "base" =>
-                "- Segui il calendario di Serie A e metti in evidenza quando una delle due squadre ottiene bonus o malus rilevanti (gol, rigori sbagliati o parati, espulsioni, autogol).\n"
-              . "- NON ripetere il costo dei giocatori: citalo, con ironia, solo per due o più gol, espulsioni e rigori sbagliati (righe con «CITA IL COSTO»).\n"
-              . "- NON ripetere il fantavoto dei giocatori né i punteggi parziali o totali delle squadre.\n"
-              . "- Individua il momento cruciale (riga «MOMENTO CRUCIALE»): il bonus/malus che ha deciso un risultato in bilico oppure, a risultato netto, quando il divario è cresciuto.\n"
-              . "- Mercato di riparazione: se la scheda ha righe «MERCATO», dai risalto ai bonus/malus di chi è stato acquistato o ceduto, con ironia (un ceduto che segna altrove, un nuovo arrivo che fa danni).",
-        ],
-        "conclusioni" => [
-            "titolo" => "Conclusioni della partita",
-            "base" =>
-                "- Risultato finale, in breve e con ironia.\n"
-              . "- Possibili errori tattici alla luce dei bonus rimasti in panchina, con ironia.\n"
-              . "- Colpi di fortuna (es. subentri dalla panchina), se determinanti per la vittoria, con ironia.\n"
-              . "- Come si muove la classifica per le due squadre.\n"
-              . "- Se una squadra è prima o ultima, cita la stagione in cui era già stata in quella posizione alla stessa giornata (riga «PRECEDENTE IN CLASSIFICA»).",
-        ],
-        "prossima" => [
-            "titolo" => "Prossima partita",
-            "base" =>
-                "- In sintesi: il prossimo avversario di ciascuna squadra e la sua posizione in classifica.\n"
-              . "- Con ironia, i possibili scenari (es. una sconfitta contro una concorrente diretta per il primo posto o in coda).\n"
-              . "- Aneddoti e precedenti con il prossimo avversario solo se presenti (facoltativi).",
-        ],
-    ];
+    return art_tabella_presente($conn, "NEW_AI_ISTRUZIONI_PARTI")
+        && art_colonna_presente($conn, "NEW_AI_ISTRUZIONI_PARTI", "istruzioni");
 }
 
-/** Ulteriori istruzioni salvate, per parte (vuoto se la tabella non esiste). */
-function arp_istruzioni($conn): array
+/**
+ * Sezioni nell'ordine di scrittura: parte (codice), titolo, istruzioni,
+ * testo (ulteriori istruzioni), ordine, attivo. Vuoto se manca la migrazione.
+ */
+function arp_sezioni($conn, bool $soloAttive = true): array
 {
-    if (!art_tabella_presente($conn, "NEW_AI_ISTRUZIONI_PARTI")) return [];
+    if (!arp_tabella_pronta($conn)) return [];
     $out = [];
-    foreach (query_all("SELECT parte, testo FROM NEW_AI_ISTRUZIONI_PARTI") as $r) {
-        $t = trim(str_replace(["\r\n", "\r"], "\n", (string) $r["testo"]));
-        if ($t !== "") $out[$r["parte"]] = mb_substr($t, 0, ARP_MAX_CARATTERI);
+    foreach (query_all("SELECT parte, titolo, istruzioni, testo, ordine, attivo FROM NEW_AI_ISTRUZIONI_PARTI"
+                     . ($soloAttive ? " WHERE attivo = 'Y'" : "") . " ORDER BY ordine, parte") as $r) {
+        $r["ordine"] = (int) $r["ordine"];
+        foreach (["istruzioni", "testo"] as $k) {
+            $r[$k] = trim(str_replace(["\r\n", "\r"], "\n", (string) $r[$k]));
+        }
+        $out[] = $r;
     }
     return $out;
 }
 
-/** Blocco del prompt di sistema con la struttura in 4 parti e le istruzioni della redazione. */
-function arp_prompt(array $extra): string
+/** Numero in lettere (fino a dieci) per le frasi del prompt. */
+function arp_numero(int $n): string
 {
+    return [1 => "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci"][$n] ?? (string) $n;
+}
+
+/** "in 4 parti" / "in 1 parte". */
+function arp_in_parti(int $n): string
+{
+    return "in $n " . ($n === 1 ? "parte" : "parti");
+}
+
+/** Blocco del prompt di sistema con la struttura del racconto: $sezioni come da arp_sezioni(). */
+function arp_prompt(array $sezioni): string
+{
+    $tot = count($sezioni);
+    if ($tot === 0) return "";
     $t = "STRUTTURA DEL RACCONTO DI OGNI PARTITA (obbligatoria)\n"
-       . "Ogni partita si racconta in quattro momenti consecutivi, nell'ordine qui sotto, come un unico testo scorrevole: "
+       . "Ogni partita si racconta in " . ($tot === 1 ? "un solo momento" : arp_numero($tot) . " momenti consecutivi")
+       . ", nell'ordine qui sotto, come un unico testo scorrevole: "
        . "NON scrivere i titoli delle parti, né numeri, etichette o intertitoli che le separino. Passa dall'una all'altra con frasi di raccordo. "
        . "Usa solo i dati disponibili: ciò che manca si salta.\n";
-    $n = 0;
-    foreach (arp_parti() as $codice => $p) {
-        $n++;
-        $t .= "\nParte $n - " . $p["titolo"] . "\n" . $p["base"] . "\n";
-        if (!empty($extra[$codice])) {
-            $t .= "Ulteriori istruzioni della redazione per questa parte (prevalgono sulle indicazioni qui sopra, non sulle regole sui dati):\n" . $extra[$codice] . "\n";
+    foreach ($sezioni as $i => $s) {
+        $t .= "\nParte " . ($i + 1) . " - " . $s["titolo"] . "\n" . $s["istruzioni"] . "\n";
+        if ($s["testo"] !== "") {
+            $t .= "Ulteriori istruzioni della redazione per questa parte (prevalgono sulle indicazioni qui sopra, non sulle regole sui dati):\n" . $s["testo"] . "\n";
         }
     }
     return $t . "\n";

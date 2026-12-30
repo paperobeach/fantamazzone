@@ -28,7 +28,7 @@ import {
 // aggiungere NOTE DI GIORNATA (fatti che l'AI non ha nei dati: la formazione
 // dimenticata, il sorpasso in classifica...), inserite nel prompt. Contesto
 // fisso, stile, struttura degli articoli (rubriche da presentare sempre...) e
-// immagini si gestiscono dalle pagine "Profili ed episodi" e "Immagini".
+// immagini si gestiscono dalle pagine "Impostazioni articoli" e "Immagini".
 //
 // Due modalità di generazione:
 //   - "differita" (consigliata): l'ordine parte con una richiesta breve alle

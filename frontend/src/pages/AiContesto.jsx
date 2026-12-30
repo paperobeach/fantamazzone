@@ -10,7 +10,7 @@ import AiPartiArticolo from '../components/AiPartiArticolo'
 import { Save, Trash2, Plus, ArrowLeft, CheckCircle2, AlertTriangle } from 'lucide-react'
 
 // ============================================================
-// "Profili ed episodi" — il contesto che rende gli articoli AI
+// "Impostazioni articoli" — il contesto che rende gli articoli AI
 // personali: carattere, manie e rivalità di ogni fantallenatore (agganciati
 // al NOME UTENZA, che resta uguale tra le stagioni) ed episodi storici
 // della lega da richiamare quando c'entrano con la giornata e, nella scheda
@@ -184,8 +184,8 @@ export default function AiContesto() {
     <div className="animate-fade-up">
       <PageHeader
         label="AI"
-        title="Profili ed episodi"
-        subtitle="Il contesto che rende gli articoli personali: chi sono i fantallenatori e cosa è successo nella lega."
+        title="Impostazioni articoli"
+        subtitle="Tutto ciò che guida l'AI nella scrittura: fantallenatori, episodi della lega, contesto, stile e sezioni dell'articolo."
       />
 
       {!sbloccato && (
@@ -193,14 +193,14 @@ export default function AiContesto() {
           utenza={utenza} password={password}
           setUtenza={setUtenza} setPassword={setPassword}
           onSubmit={entra} busy={busy} errore={errore}
-          testoBottone="Apri profili ed episodi"
+          testoBottone="Apri impostazioni articoli"
         />
       )}
 
       {sbloccato && (
         <div className="max-w-3xl space-y-4">
           <TabBar
-            tabs={[{ value: 'profili', label: 'Profili' }, { value: 'episodi', label: 'Episodi' }, { value: 'fisso', label: 'Contesto fisso' }, { value: 'parti', label: 'Parti dell’articolo' }]}
+            tabs={[{ value: 'profili', label: 'Profili' }, { value: 'episodi', label: 'Episodi' }, { value: 'fisso', label: 'Contesto fisso' }, { value: 'parti', label: 'Sezioni dell’articolo' }]}
             active={tab} onChange={cambiaTab}
           />
 

@@ -43,7 +43,7 @@ function fin_bilancio(): array
         foreach (query_all("SELECT stagione, UPPER(competizione) AS comp, posizione, utenza FROM NEW_ALBO_ORO
                             WHERE posizione IN (1, 2)") as $a) {
             $tipo = ["CAMP1" => "primo", "CAMP2" => "secondo", "CHAMP1" => "champions"][$a["comp"] . (int) $a["posizione"]] ?? null;
-            if ($tipo !== null) $premi[(int) $a["stagione"]][$tipo] = is_chiave_utenza((string) $a["utenza"]);
+            if ($tipo !== null) $premi[(int) $a["stagione"]][$tipo] = is_chiave_utenza($squadre, (int) $a["stagione"], (string) $a["utenza"]);
         }
     }
 
@@ -67,6 +67,7 @@ function fin_bilancio(): array
         $c = (string) $c;
         $r = [
             "chiave" => $c, "nome" => $nomi[$c]["nome"] ?? substr($c, 2), "logo" => $nomi[$c]["logo"] ?? null,
+            "utenze" => $nomi[$c]["utenze"] ?? [],
             "attiva" => isset($iscritte[$ultima][$c]), "stagioni" => 0, "uscite" => 0, "entrate" => 0, "saldo" => 0,
             "premi" => ["primo" => 0, "secondo" => 0, "champions" => 0], "andamento" => [],
         ];

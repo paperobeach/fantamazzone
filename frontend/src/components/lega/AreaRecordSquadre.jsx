@@ -4,7 +4,7 @@
 // primi 5 o primi 10, con squadra e stagione. La competizione (Campionato /
 // Champions) arriva dalla rotellina della barra di navigazione; i record sulla
 // classifica ("in campionato") ci sono solo per il campionato.
-// Il bonus assist (dal 2016/17) alza fantapunti e gol: i record che ne risentono si possono
+// Il bonus assist (dal 2017/18) alza fantapunti e gol: i record che ne risentono si possono
 // limitare alle stagioni senza o con assist; nella vista completa un'etichetta le distingue.
 // Regole di calcolo: backend/lib/RecordSquadre.php.
 // ============================================================

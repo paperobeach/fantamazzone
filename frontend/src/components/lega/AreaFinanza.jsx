@@ -252,8 +252,8 @@ export default function AreaFinanza() {
   if (!data.squadre.length) return <EmptyState label="Nessuna stagione disponibile." />
 
   // In partenza la squadra dell'utente connesso, altrimenti la prima della classifica
-  const mia = `u:${String(utente?.utenza ?? '').trim().toLowerCase()}`
-  const squadra = data.squadre.find(s => s.chiave === scelta) ?? data.squadre.find(s => s.chiave === mia) ?? data.squadre[0]
+  const mia = String(utente?.utenza ?? '').trim().toLowerCase()
+  const squadra = data.squadre.find(s => s.chiave === scelta) ?? data.squadre.find(s => s.attiva && s.utenze.includes(mia)) ?? data.squadre[0]
   const { importi, totali, stagioni } = data
   const scegli = k => {
     setScelta(k)

@@ -9,7 +9,7 @@
 //   importi: { quota, primo, secondo, champions },
 //   stagioni: [..], stagione_in_corso, stagioni_escluse: [..],
 //   premi_mancanti: [ { stagione, premi: [..] } ], totali: { quote, premi },
-//   squadre: [ { chiave, nome, logo, attiva, stagioni, uscite, entrate, saldo,
+//   squadre: [ { chiave, nome, logo, utenze: [..], attiva, stagioni, uscite, entrate, saldo,
 //                premi: { primo, secondo, champions },
 //                andamento: [ { stagione, iscritta, quota, premi: [..], entrate,
 //                               netto, saldo } ] } ]    // saldo = cumulato

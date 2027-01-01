@@ -23,7 +23,7 @@
 //     una stagione o se i suoi risultati mancano nel DB. La squadra è riconosciuta
 //     nel tempo con lib/IdentitaSquadre.php;
 //   - pari merito: stessa posizione (1, 2, 2, 4...);
-//   - BONUS ASSIST: introdotto dalla stagione 2016/2017 (RSQ_STAGIONE_ASSIST), alza i
+//   - BONUS ASSIST: introdotto dalla stagione 2017/2018 (RSQ_STAGIONE_ASSIST), alza i
 //     fantapunti e quindi i gol. I record che ne risentono (partita, reti, fantamedia)
 //     hanno anche le classifiche separate "pre" (senza assist) e "post" (con assist).
 //     Punti, vittorie, sconfitte e serie no: il bonus vale per entrambe le squadre.
@@ -38,7 +38,7 @@ const RSQ_POSIZIONI = 10;               // si restituiscono le posizioni 1..10 (
 const RSQ_MAX_RIGHE = 60;               // tetto alle righe, con molti pari merito
 const RSQ_MIN_PARTITE_CHAMP = 4;        // partite minime per la fantamedia di Champions
 const RSQ_SERIE_MINIMA = 2;
-const RSQ_STAGIONE_ASSIST = 2016;       // prima stagione con il bonus assist (2016/2017)
+const RSQ_STAGIONE_ASSIST = 2017;       // prima stagione con il bonus assist (2017/2018)
 
 /** Esito V/N/P (i dati storici possono avere W/L). */
 function rsq_segno(array $r): string
